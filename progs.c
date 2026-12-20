@@ -7,7 +7,10 @@ extern const uint8_t _binary_mos_bin_start[], _binary_mos_bin_end[];
 extern const uint8_t _binary_clock_bin_start[], _binary_clock_bin_end[];
 extern const uint8_t _binary_bars_bin_start[], _binary_bars_bin_end[];
 
+extern const uint8_t _binary_desktop_bin_start[], _binary_desktop_bin_end[];
+
 static const struct prog progs[] = {
+    { "desktop", _binary_desktop_bin_start, _binary_desktop_bin_end },
     { "bars",  _binary_bars_bin_start,  _binary_bars_bin_end  },
     { "mos",   _binary_mos_bin_start,   _binary_mos_bin_end   },
     { "clock", _binary_clock_bin_start, _binary_clock_bin_end },

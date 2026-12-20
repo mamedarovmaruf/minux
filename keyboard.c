@@ -31,7 +31,10 @@ static int caps_on = 0;
 static int extended = 0;
 
 static void buffer_push(char c) {
-    if (input_captured()) return;
+    if (input_captured()) {
+        input_push(INPUT_CHAR, 0, (uint8_t)c);
+        return;
+    }
     uint32_t next = (head + 1) & (BUF_SIZE - 1);
     if (next == tail) {
         return;

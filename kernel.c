@@ -12,6 +12,20 @@
 #include "pit.h"
 #include "sched.h"
 #include "proc.h"
+#include "multiboot.h"
+
+/* QEMU prefixes the Multiboot command line with the kernel filename. */
+static int console_requested(uint32_t magic, uint32_t info) {
+    const struct mb_info *mb = (const struct mb_info *)(uintptr_t)info;
+    if (magic != MULTIBOOT_BOOTLOADER_MAGIC || !mb || !(mb->flags & 4)) return 0;
+    const char *s = (const char *)(uintptr_t)mb->cmdline;
+    while (s && *s) {
+        while (*s == ' ') s++;
+        if (s[0] == 'm' && s[1] == 'o' && s[2] == 's' && (!s[3] || s[3] == ' ')) return 1;
+        while (*s && *s != ' ') s++;
+    }
+    return 0;
+}
 
 /* Spawn with interrupts off: the timer must not see a half-built task. */
 static int start_program(const char *name) {
@@ -22,6 +36,7 @@ static int start_program(const char *name) {
 }
 
 void kernel_main(uint32_t mb_magic, uint32_t mb_info) {
+    int console = console_requested(mb_magic, mb_info);
     gdt_init();                      /* own GDT before anything else */
     video_init(mb_magic, mb_info);   
     terminal_init();
@@ -81,14 +96,14 @@ void kernel_main(uint32_t mb_magic, uint32_t mb_info) {
 
     set_color(VGA_LIGHT_GREY, VGA_BLACK);
 
-    /* Everything but the kernel runs in ring 3. The shell is the first
-       user program; if it dies, the idle loop below starts it again. */
+    /* Try the desktop once. A failed launch, exit or user fault falls back to MOS. */
     int shell = -1;
     if (paged) {
         __asm__ volatile ("cli");
         input_capture(0);
         __asm__ volatile ("sti");
-        shell = start_program("mos");
+        if (!console && video_get()->graphics) shell = start_program("desktop");
+        if (shell < 0) shell = start_program("mos");
         if (shell < 0) {
             set_color(VGA_YELLOW, VGA_BLACK);
             print_string("Cannot start the shell.\n");

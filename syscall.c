@@ -55,12 +55,30 @@ static void machine_reboot(void) {
     }
 }
 
-static int video_owner;
+/* QEMU pc (i440FX) exposes PIIX4 PM at 00:01.3. SeaBIOS sets its PMBASE.
+   Only request S5 on this device. SYS_HALT retains its original semantics. */
+static int machine_poweroff(void) {
+    outl(0xcf8, 0x80000b00);
+    if (inl(0xcfc) != 0x71138086) return -1;
+    outl(0xcf8, 0x80000b40);
+    uint16_t base = inl(0xcfc) & 0xffc0;
+    if (!base) return -1;
+    outw(base + 4, 1u << 13); /* PM1_CNT: SLP_TYP=0, SLP_EN */
+    return -1; /* still running: report failure, never halt as a substitute */
+}
+
+static int video_owner, tty_pid, tty_active;
+static uint8_t tty_keys[128];
+static unsigned tty_head, tty_tail;
 
 void syscall_release_video(int pid) {
+    if (pid == tty_pid) tty_pid = 0;
     if (video_owner != pid) return;
     video_owner = 0;
-    terminal_redraw();
+    if (tty_pid) sched_kill(tty_pid);
+    if (tty_active) terminal_offscreen(0);
+    else terminal_redraw();
+    tty_active = 0;
     input_capture(0);
 }
 
@@ -85,7 +103,8 @@ uint32_t syscall_handler(struct regs *r) {
     int ret = 0;
 
     /* Keep background writers (including clock) off the owned display. */
-    if (video_owner && ((r->eax >= SYS_PUTC && r->eax <= SYS_CLEAR_LINE) ||
+    int pid = sched_current()->pid;
+    if (video_owner && pid != tty_pid && ((r->eax >= SYS_PUTC && r->eax <= SYS_CLEAR_LINE) ||
                         r->eax == SYS_VIDEO_INFO)) {
         r->eax = VIDEO_BUSY;
         return (uint32_t)(uintptr_t)r;
@@ -144,15 +163,49 @@ uint32_t syscall_handler(struct regs *r) {
         ret = (int)ata_sector_count();
         break;
 
+    /* Only the current presenter may start and drive the single console.
+       Spawn and attachment are atomic under the syscall interrupt gate. */
+    case SYS_TTY_OPEN:
+        if (pid != video_owner || tty_pid) { ret = -1; break; }
+        ret = proc_spawn("mos");
+        if (ret > 0) {
+            tty_pid = ret;
+            tty_head = tty_tail = 0;
+            tty_active = 1;
+            terminal_offscreen(1);
+        }
+        break;
+    case SYS_TTY_READ:
+        if (pid != video_owner || !tty_pid || !user_range_ok(a, sizeof(struct tty_screen))) {
+            ret = -1;
+            break;
+        }
+        ret = terminal_snapshot((struct tty_screen *)(uintptr_t)a);
+        break;
+    case SYS_TTY_INPUT: {
+        unsigned next = (tty_head + 1) % sizeof(tty_keys);
+        if (pid != video_owner || !tty_pid || next == tty_tail) { ret = -1; break; }
+        tty_keys[tty_head] = (uint8_t)a;
+        tty_head = next;
+        sched_wake_key();
+        break;
+    }
+
     /* keyboard: no data yet -> block and run the syscall again later */
     case SYS_GETCHAR: {
+        if (pid == tty_pid) {
+            if (tty_head == tty_tail) return sched_wait_key(r);
+            ret = tty_keys[tty_tail];
+            tty_tail = (tty_tail + 1) % sizeof(tty_keys);
+            break;
+        }
         int ch = keyboard_read_nowait();
         if (ch < 0) return sched_wait_key(r);
         ret = ch;
         break;
     }
     case SYS_HAS_CHAR:
-        ret = keyboard_has_char();
+        ret = pid == tty_pid ? tty_head != tty_tail : keyboard_has_char();
         break;
 
     /* time and tasks */
@@ -170,7 +223,9 @@ uint32_t syscall_handler(struct regs *r) {
         ret = user_str_len(a, TASK_NAME_MAX) < 0 ? -1 : proc_spawn((const char *)(uintptr_t)a);
         break;
     case SYS_KILL:
-        ret = sched_kill((int)a);
+        /* A console cannot kill its own presenter while running on the
+           console stack. The presenter tears it down on exit. */
+        ret = pid == tty_pid && (int)a == video_owner ? -1 : sched_kill((int)a);
         break;
     case SYS_PS:
         if (b == 0 || b > MAX_TASKS || !user_range_ok(a, b * sizeof(struct psinfo))) { ret = -1; break; }
@@ -221,6 +276,9 @@ uint32_t syscall_handler(struct regs *r) {
         break;
 
     /* machine */
+    case SYS_POWEROFF:
+        ret = machine_poweroff();
+        break;
     case SYS_REBOOT:
         machine_reboot();
         break;
