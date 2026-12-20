@@ -125,6 +125,23 @@ static uint32_t pack_rgb(uint8_t r, uint8_t g, uint8_t b) {
     return px;
 }
 
+void video_present(const uint32_t *pixels) {
+    int native = vi.bytes == 4 && vi.red_pos == 16 && vi.green_pos == 8 &&
+                 vi.blue_pos == 0 && vi.red_size == 8 && vi.green_size == 8 && vi.blue_size == 8;
+    for (uint32_t y = 0; y < vi.height; y++, pixels += vi.width) {
+        uint8_t *dst = row_ptr(y);
+        if (native) {
+            video_copy(dst, pixels, vi.width * 4);
+            continue;
+        }
+        for (uint32_t x = 0; x < vi.width; x++, dst += vi.bytes) {
+            uint32_t rgb = pixels[x];
+            uint32_t px = pack_rgb(rgb >> 16, rgb >> 8, rgb);
+            store_pixels(dst, &px, 1);
+        }
+    }
+}
+
 static void build_palette(void) {
     for (int i = 0; i < 16; i++) {
         palette[i] = pack_rgb(vga_rgb[i][0], vga_rgb[i][1], vga_rgb[i][2]);
@@ -152,7 +169,8 @@ static int init_from_multiboot(const struct multiboot_info *mbi) {
     }
     uint32_t bytes = (bpp + 7) / 8;
     if (mbi->fb_width == 0 || mbi->fb_height == 0 ||
-        mbi->fb_pitch < mbi->fb_width * bytes) {
+        mbi->fb_width > mbi->fb_pitch / bytes ||
+        mbi->fb_height > (UINT32_MAX - (uint32_t)mbi->fb_addr) / mbi->fb_pitch) {
         return 0;
     }
 

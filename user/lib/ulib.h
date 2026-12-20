@@ -12,6 +12,10 @@ int      sys_spawn(const char *name);
 int      sys_kill(int pid);
 int      sys_ps(struct psinfo *out, int max);
 void     sys_meminfo(struct meminfo *out);
+int      sys_video_mode(struct video_mode *out);
+int      sys_video_present(const uint32_t *pixels, uint32_t bytes);
+int      sys_input_event(struct input_event *out);
+uint32_t sys_disk_sectors(void);
 void     sys_reboot(void) __attribute__((noreturn));
 void     sys_halt(void) __attribute__((noreturn));
 

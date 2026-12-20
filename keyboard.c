@@ -34,7 +34,25 @@ static int ctrl_down = 0;
 static int caps_on = 0;
 static int extended = 0;
 
+/* IRQ1 and the syscall gate both run with interrupts disabled. */
+static struct input_event events[BUF_SIZE];
+static uint32_t event_head, event_tail;
+static int captured;
+
+void keyboard_capture(int enabled) {
+    captured = enabled;
+    event_head = event_tail = 0;
+}
+
+int keyboard_event(struct input_event *out) {
+    if (event_head == event_tail) return 0;
+    *out = events[event_tail];
+    event_tail = (event_tail + 1) % BUF_SIZE;
+    return 1;
+}
+
 static void buffer_push(char c) {
+    if (captured) return;
     uint32_t next = (head + 1) & (BUF_SIZE - 1);
     if (next == tail) {
         return;
@@ -57,6 +75,15 @@ static void keyboard_irq(struct regs *r) {
 
     int released = sc & 0x80;
     uint8_t code = sc & 0x7F;
+
+    if (captured) {
+        uint32_t next = (event_head + 1) % BUF_SIZE;
+        if (next == event_tail) event_tail = (event_tail + 1) % BUF_SIZE;
+        events[event_head] = (struct input_event){
+            INPUT_KEY, code | (was_extended ? 0x100 : 0), !released
+        };
+        event_head = next;
+    }
 
     if (was_extended) {
         if (released) return;

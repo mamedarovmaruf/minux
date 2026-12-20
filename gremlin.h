@@ -1,0 +1,29 @@
+#ifndef GREMLIN_H_INCLUDED
+#define GREMLIN_H_INCLUDED
+
+#define GREMLIN_W    38
+#define GREMLIN_H    19
+
+static const char *const gremlin_art[GREMLIN_H] = {
+    "KK                 KK             KKK ",
+    "KGKK              KWWK         KKKGGK ",
+    "KGGGKK           KWWWWK     KKKGGGGGK ",
+    " KGGGGKK        KWWWWWWK  KKGGGGGGGGK ",
+    " KGGGGGGKK    KKWWWWWWWWKKGGGGGGGGGK  ",
+    "  KGGGGGGKKKKKWWWWWWWWWWWKKGGGGGGGK   ",
+    "   KGGGGGGKWWWWWWWWWWWWWWWKGGGGGGKK   ",
+    "    KGGGGKWWWWWWWWWWWWWWWWWKGGGGK     ",
+    "     KKGKWWWKKKKWWWWKKKKWWWWKGKK      ",
+    "       KKWWKKWWKWWWWKWWKKWWWWKK       ",
+    "        KWWKKKKKWWWWKKKKKWWWWK        ",
+    "        KWWWKKKKWWKWWKKKKWWWWK        ",
+    "        KKWWWWWWWKKKKWWWWWWWKK        ",
+    "       KKWWKWWWWWWWKKWWWWWWKWWK       ",
+    "      KWWKWWKWWWWWWWWWWWWKWWKWWK      ",
+    "     KWWWKWWWKWWWWWWWWWWKWWWKWWWKK    ",
+    "    KWWWWWKWWWWKWWWWWWKWWWWKWWWWWK    ",
+    "    KWWKWWWKKWWWWKKWWWWKKWWWWKKWWK    ",
+    "     KKKKKKKKKKKKKKKKKKKKKKKKKKKK     ",
+};
+
+#endif

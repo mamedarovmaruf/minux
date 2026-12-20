@@ -30,6 +30,13 @@ int sys_kill(int pid)             { return sc(SYS_KILL, (uint32_t)pid, 0, 0, 0);
 int sys_ps(struct psinfo *out, int max) { return sc(SYS_PS, P(out), (uint32_t)max, 0, 0); }
 void sys_meminfo(struct meminfo *out)   { sc(SYS_MEMINFO, P(out), 0, 0, 0); }
 
+int sys_video_mode(struct video_mode *out) { return sc(SYS_VIDEO_MODE, P(out), 0, 0, 0); }
+int sys_video_present(const uint32_t *pixels, uint32_t bytes) {
+    return sc(SYS_VIDEO_PRESENT, P(pixels), bytes, 0, 0);
+}
+int sys_input_event(struct input_event *out) { return sc(SYS_INPUT_EVENT, P(out), 0, 0, 0); }
+uint32_t sys_disk_sectors(void) { return (uint32_t)sc(SYS_DISK_SECTORS, 0, 0, 0, 0); }
+
 void sys_reboot(void) {
     sc(SYS_REBOOT, 0, 0, 0, 0);
     for (;;) { }

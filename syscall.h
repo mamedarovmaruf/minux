@@ -33,7 +33,25 @@ enum {
     SYS_FAT_INFO,
     SYS_FAT_FORMAT,
     SYS_REBOOT,
-    SYS_HALT
+    SYS_HALT,
+    SYS_VIDEO_MODE,
+    SYS_VIDEO_PRESENT,
+    SYS_INPUT_EVENT,
+    SYS_DISK_SECTORS
+};
+
+/* Present exactly width * height packed 0x00RRGGBB words, top row first.
+   bpp describes the display, not the user buffer. */
+struct video_mode {
+    uint32_t width, height, bpp;
+};
+
+enum { VIDEO_INVALID = -1, VIDEO_UNAVAILABLE = -2, VIDEO_BUSY = -3 };
+
+enum { INPUT_KEY = 1 };
+struct input_event {
+    uint16_t type, code;    /* Set 1 make code, bit 8 denotes E0 */
+    int32_t value;          /* key: 1 down, 0 up; future axes: signed delta */
 };
 
 enum task_state {
@@ -49,13 +67,14 @@ struct psinfo {
     char     name[TASK_NAME_MAX];
 };
 
+void syscall_release_video(int pid);
 struct regs;
 uint32_t syscall_handler(struct regs *r);       /* kernel side, called from isr_handler */
 
 struct meminfo {
     uint32_t total_pages, free_pages;
     uint32_t heap_used, heap_free, heap_blocks;
-    uint32_t fb_addr;
+    uint32_t reserved;      /* formerly the framebuffer address */
     uint32_t kernel_end;
 };
 

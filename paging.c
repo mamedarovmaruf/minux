@@ -56,6 +56,13 @@ void paging_unmap(addrspace_t *as, uint32_t virt) {
     }
 }
 
+int paging_user_page(addrspace_t *as, uint32_t virt) {
+    const uint32_t required = PG_PRESENT | PG_USER | PG_WRITE;
+    if ((as->dir[virt >> 22] & required) != required) return 0;
+    uint32_t *pte = pte_slot(as, virt, 0, 0);
+    return pte && (*pte & required) == required;
+}
+
 uint32_t paging_phys(addrspace_t *as, uint32_t virt) {
     uint32_t *pte = pte_slot(as, virt, 0, 0);
     if (!pte || !(*pte & PG_PRESENT)) return 0;

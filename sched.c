@@ -107,6 +107,7 @@ uint32_t sched_wait_key(struct regs *r) {
 }
 
 uint32_t sched_exit(struct regs *r) {
+    syscall_release_video(current->pid);
     current->state = TASK_ZOMBIE;
     return reschedule(r);
 }
@@ -159,6 +160,7 @@ int sched_kill(int pid) {
         struct task *t = &tasks[i];
         if (t->pid == pid && t->state != TASK_FREE && t->state != TASK_ZOMBIE) {
             if (t == current) return -2;    /* use exit for that */
+            syscall_release_video(t->pid);
             t->state = TASK_ZOMBIE;
             return 0;
         }
