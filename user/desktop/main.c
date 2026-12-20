@@ -13,6 +13,7 @@ static const uint32_t accents[] = {0x65baff, 0x9e91ff, 0xff86ac, 0xffba70, 0x54d
 
 #define R(x,y,w,h) ((Rect){(x),(y),(w),(h)})
 #define ICON R(20,68,104,116)
+#define EDITOR_ICON R(132,68,104,116)
 #define TOP_GEAR R(width-108,0,48,48)
 #define TOP_POWER R(width-56,0,48,48)
 #define MENU_BOX R(width-234,56,222,108)
@@ -82,6 +83,11 @@ static void panel(Rect r, uint32_t edge, uint32_t fill) {
     box(R(r.x+1,r.y+1,r.w-2,r.h-2),14,fill);
 }
 
+static enum label title_for(enum window id) {
+    if (id == PREFS) return SETTINGS;
+    return screen.mode == TTY_SHELL ? MOS : MINO;
+}
+
 static void draw_window(enum window id) {
     if (!opened(id)) return;
     Rect r = windows[id], b = close_button(r);
@@ -91,7 +97,7 @@ static void draw_window(enum window id) {
     box(R(r.x+1,r.y+20,r.w-2,20),0,PANEL);
     if (id == SHELL) terminal_icon(r.x+24,r.y+20,24);
     else gear(r.x+24,r.y+20,accent,PANEL);
-    label(id == SHELL ? MOS : SETTINGS,r.x+46,r.y+20,active ? WHITE : MUTED);
+    label(title_for(id),r.x+46,r.y+20,active ? WHITE : MUTED);
     if (inside(b)) box(b,9,0xac354e);
     stroke(b.x+11,b.y+11,10,10,1,WHITE);
     stroke(b.x+21,b.y+11,-10,10,1,WHITE);
@@ -141,7 +147,7 @@ static void draw_panels(void) {
         if (!opened(id)) continue;
         Rect t = task(id);
         tint(t,13,id == focus ? accent : WHITE,id == focus ? 45 : inside(t) ? 38 : 14);
-        centered(id == SHELL ? MOS : SETTINGS,t,WHITE);
+        centered(title_for(id),t,WHITE);
         if (id == focus) box(R(t.x+46,t.y+t.h-4,56,3),1,accent);
     }
 }
@@ -185,6 +191,15 @@ void compose(void) {
     if (inside(ICON)) tint(ICON,18,0x709ad1,44);
     terminal_icon(72,110,66);
     centered(MOS,R(20,147,104,30),WHITE);
+    if (inside(EDITOR_ICON)) tint(EDITOR_ICON,18,0x709ad1,44);
+    shadow(R(151,77,66,66),16);
+    box(R(151,77,66,66),16,accent);
+    box(R(153,79,62,62),14,0x1b2940);
+    box(R(168,90,30,39),5,WHITE);
+    for (int i = 0; i < 3; i++) stroke(174,98+i*7,12,0,1,0x536785);
+    stroke(185,122,16,-16,5,INK);
+    stroke(185,122,16,-16,3,accent);
+    centered(MINO,R(132,147,104,30),WHITE);
     draw_window(other(focus));
     draw_window(focus);
     draw_panels();
@@ -222,7 +237,11 @@ static void click(void) {
     if (opened(id) && inside(windows[id])) {
         focus = id;
         Rect r = windows[id];
-        if (inside(close_button(r))) close_window(id);
+        if (inside(close_button(r))) {
+            if (id == SHELL && screen.mode != TTY_SHELL)
+                sys_tty_input(screen.mode == TTY_FILENAME ? 27 : 0x18);
+            else close_window(id);
+        }
         else if (my < r.y+40) {
             drag = id;
             grab_x = mx-r.x;
@@ -231,6 +250,10 @@ static void click(void) {
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
     } else if (inside(ICON)) activate(SHELL);
+    else if (inside(EDITOR_ICON)) {
+        activate(SHELL);
+        if (mos_pid > 0 && screen.mode == TTY_SHELL) sys_tty_input(TTY_OPEN_EDITOR);
+    }
 }
 
 static void handle(struct input_event e) {
@@ -281,8 +304,10 @@ static void invalidate(struct state *old) {
     if (style) {
         damage(R(0,0,50,48));
         damage(ICON);
+        damage(EDITOR_ICON);
     }
     hover(old,ICON);
+    hover(old,EDITOR_ICON);
     hover(old,TOP_GEAR);
     hover(old,TOP_POWER);
     if (old->popup != popup) {
@@ -337,6 +362,10 @@ static void update_tty(void) {
             right = x;
         }
         if (right >= left) damage(R(r.x+16+left*8,r.y+52+y*16,(right-left+1)*8,16));
+    }
+    if (screen.mode != next.mode) {
+        damage(R(r.x,r.y,r.w,40));
+        damage(task(SHELL));
     }
     screen = next;
 }

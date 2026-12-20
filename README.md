@@ -122,6 +122,8 @@ The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the 
 
 Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The two launcher icons stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
 
+Click Mino beside MOS and enter an 8.3 filename. Both share one terminal task. `SYS_TTY_MODE` switches to an alternate screen for the filename prompt and the existing Mino editor. Clicking Mino again focuses the editor. Ctrl+S saves, Ctrl+X or × requests exit, and Esc cancels the filename prompt. Returning to MOS restores even a partially typed command.
+
 - `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
 - `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
 - Reboot uses `SYS_REBOOT`. `SYS_POWEROFF` requests ACPI shutdown on QEMU's default i440FX/PIIX4 machine. Unsupported hardware gets an error. The MOS `halt` command still stops the CPU.

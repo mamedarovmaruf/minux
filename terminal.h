@@ -21,6 +21,7 @@ void set_cursor(uint32_t row, uint32_t col);
 void clear_line(uint32_t row);
 
 struct tty_screen;
+void terminal_mode(uint32_t mode);
 void terminal_offscreen(int enable);
 int terminal_snapshot(struct tty_screen *out);
 void terminal_redraw(void);

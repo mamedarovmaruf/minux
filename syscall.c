@@ -195,6 +195,10 @@ uint32_t syscall_handler(struct regs *r) {
             terminal_offscreen(1);
         }
         break;
+    case SYS_TTY_MODE:
+        if (pid != tty_pid || a > TTY_EDITOR) { ret = -1; break; }
+        terminal_mode(a);
+        break;
     case SYS_TTY_READ:
         if (pid != video_owner || !tty_pid || !user_range_ok(a, sizeof(struct tty_screen))) {
             ret = -1;

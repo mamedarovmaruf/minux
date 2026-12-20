@@ -17,6 +17,7 @@ int      sys_video_present(const uint32_t *pixels, uint32_t bytes);
 int sys_video_rect(const uint32_t *pixels, uint32_t bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 int      sys_input_event(struct input_event *out);
 uint32_t sys_disk_sectors(void);
+int      sys_tty_mode(enum tty_mode mode);
 int      sys_tty_open(void);
 int      sys_tty_read(struct tty_screen *out);
 int      sys_tty_input(uint8_t c);

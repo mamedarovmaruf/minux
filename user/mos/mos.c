@@ -414,7 +414,9 @@ static void cmd_halt(int argc, char **argv) {
 }
 
 static void cmd_mino(int argc, char **argv) {
+    sys_tty_mode(TTY_EDITOR);
     mino_run(argc > 1 ? argv[1] : 0);
+    sys_tty_mode(TTY_SHELL);
 }
 
 static int tokenize(char *line, char **argv) {
@@ -456,6 +458,33 @@ static void execute(char *line) {
     set_color(VGA_LIGHT_GREY, VGA_BLACK);
 }
 
+/* Called only at the shell prompt. The command line stays on the MOS stack. */
+static void launch_editor(void) {
+    char filename[13];
+    unsigned len = 0;
+    if (sys_tty_mode(TTY_FILENAME) < 0) return;
+    clear_screen();
+    print_string("Mino  /  Open or create a file (8.3)   [Esc to cancel]\n\nFilename: ");
+    for (;;) {
+        char c = keyboard_getchar();
+        if (c == 27 || c == 3) break;
+        if (c == '\n' && len) {
+            filename[len] = 0;
+            sys_tty_mode(TTY_EDITOR);
+            mino_run(filename);
+            break;
+        }
+        if (c == '\b' && len) {
+            len--;
+            print_char(c);
+        } else if (c > 32 && c < 127 && len < sizeof(filename)-1) {
+            filename[len++] = c;
+            print_char(c);
+        }
+    }
+    sys_tty_mode(TTY_SHELL);
+}
+
 void mos_run(void) {
     char line[LINE_MAX];
     uint32_t len = 0;
@@ -466,7 +495,9 @@ void mos_run(void) {
     for (;;) {
         char c = keyboard_getchar();
 
-        if (c == '\n') {
+        if ((uint8_t)c == TTY_OPEN_EDITOR) {
+            launch_editor();
+        } else if (c == '\n') {
             print_char('\n');
             line[len] = 0;
             execute(line);
