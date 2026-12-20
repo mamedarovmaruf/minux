@@ -157,7 +157,9 @@ Linux or WSL2 is required. The build uses 32-bit ELF output, which is not availa
 sudo apt install nasm gcc binutils qemu-system-x86 cargo imagemagick fonts-dejavu-core
 ```
 
-The build uses ImageMagick with WebP support (`magick` or `convert`) for the supplied `assets/minuxplanet.webp` and DejaVu Sans for the panel labels. Only the desktop program links the RGB pixels and text masks. It scales the 1672 × 941 image uniformly, keeping the dark left edge and cropping vertically around the centre when needed. The kernel has no image decoder.
+ImageMagick (`magick` or `convert` with WebP support) scales the 1672 × 941 planet wallpaper in `assets/minuxplanet.webp` with a Lanczos filter at build time. The 1920 × 1080 crop preserves the aspect ratio and dark left edge. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
+
+The desktop draws antialiased icons, thin rounded borders, soft shadows and translucent panels without live blur. Standalone MOS keeps the original console font.
 
 ## Build and run
 
@@ -174,6 +176,16 @@ QEMU is started with `-vga std`, which provides the Bochs VBE registers used to 
 
 The build tool compiles every `.asm` and `.c` file in the project root and links them with `linker.ld`. New source files are picked up automatically. Changing a `.h` file rebuilds all `.c` files. The tool also checks that `nasm`, `gcc` or `clang`, `ld` and `qemu-system-x86_64` are installed and prints the apt command if something is missing. Set `CC=clang` to use clang, and `NO_COLOR=1` to disable coloured output.
 
+### QEMU/GTK pointer capture on Wayland
+
+If the host pointer hits the screen edge before the white Minux pointer reaches the top panel, try this per-launch workaround with XWayland available:
+
+```bash
+GDK_BACKEND=x11 cargo run
+```
+
+The project owner verified that this allowed the pointer to reach and click the settings gear on their Linux system. The launcher leaves the default backend unchanged.
+
 ### Try it in MOS
 
 Run `cargo run -- --mos`, or start the built kernel with the existing IDE disk:
@@ -188,9 +200,9 @@ qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=i
 
 ### Desktop checks in QEMU 10.0.13
 
-- Clean build and headless QEMU launches through `cargo run` and `cargo run -- --mos`. Checked the 1920 × 1080 wallpaper against source pixel samples using the same scale on both axes.
-- Moved the Bibata pointer, opened MOS from the desktop, ran `help`, `fetch` and `echo ok`, and dragged the window. Verified the accent change, task switching, keyboard focus and task removal on close.
-- Cancelled shutdown. In separate runs, confirmed reboot (QMP `guest-reset` followed by a fresh desktop) and shutdown (QMP `guest-shutdown`, QEMU exit code 0).
+- Clean build and headless QEMU launches through `cargo run` and `cargo run -- --mos`. Compared unobstructed areas of the 1920 × 1080 desktop with the filtered wallpaper. Mouse tests used injected QEMU input. Physical pointer capture was not tested here.
+- Moved the Bibata pointer, opened MOS from the desktop and ran `help`, `fetch` and `echo ok`. Verified the accent change, task switching, keyboard focus and task removal on close.
+- In separate runs, confirmed reboot (QMP `guest-reset` followed by a fresh desktop) and shutdown (QMP `guest-shutdown`, QEMU exit code 0).
 - Booted with `-vga cirrus` for pure VGA text and separately with `-m 16` for insufficient desktop memory. Both automatically started MOS and accepted `echo ok`.
 
 ## Debugging

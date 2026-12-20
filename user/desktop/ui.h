@@ -25,6 +25,8 @@ extern uint32_t accent;
 int ui_init(void);
 void background(void);
 int present(int x, int y);
+void tint(Rect r, int radius, uint32_t color, unsigned opacity);
+void shadow(Rect r, int radius);
 void box(Rect r, int radius, uint32_t color);
 void disk(int x, int y, int radius, uint32_t color);
 void stroke(int x, int y, int dx, int dy, int weight, uint32_t color);

@@ -263,22 +263,39 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         let tool = find_first(&["magick".into(), "convert".into()])
             .ok_or("Install ImageMagick with WebP support and fonts-dejavu-core")?;
         let mut cmd = Command::new(&tool);
-        cmd.args([image, "-depth", "8"]).arg(format!("rgb:{}/planet.rgb", out.display()));
+        cmd.args([image, "-filter", "Lanczos", "-resize", "1920x1080^",
+                  "-gravity", "West", "-extent", "1920x1080", "-depth", "8"]).arg(format!("rgb:{}/planet.rgb", out.display()));
         run_step(log, cmd)?;
 
         // One 320x32 grayscale mask per line, in the order used by desktop/ui.h.
         let text = fs::read_to_string(labels).map_err(|e| e.to_string())?;
-        let mut cmd = Command::new(tool);
-        cmd.arg("-size").arg(format!("320x{}", text.lines().count() * 32))
-            .args(["xc:black", "-fill", "white", "-font", "DejaVu-Sans", "-pointsize", "16"]);
+        let mut cmd = Command::new(&tool);
+        cmd.arg("-size").arg(format!("640x{}", text.lines().count() * 64))
+            .args(["xc:black", "-fill", "white", "-font", "DejaVu-Sans", "-pointsize", "32"]);
         for (i, label) in text.lines().enumerate() {
-            cmd.arg("-annotate").arg(format!("+0+{}", i * 32 + 22)).arg(label);
+            cmd.arg("-annotate").arg(format!("+0+{}", i * 64 + 44)).arg(label);
         }
-        cmd.args(["-depth", "8"]).arg(format!("gray:{}/labels.gray", out.display()));
+        cmd.args(["-resize", "50%", "-depth", "8"]).arg(format!("gray:{}/labels.gray", out.display()));
         run_step(log, cmd)?;
+        // A separate mask per printable ASCII character preserves MOS's 8x16 grid.
+        let mut glyphs = Command::new(&tool);
+        glyphs.args(["-size", "32x6144", "xc:black", "-fill", "white",
+                     "-font", "DejaVu-Sans-Mono", "-pointsize", "52"]);
+        for code in 33u8..=126 {
+            let ch = match code {
+                b'%' => "%%".to_owned(),
+                b'\\' => r"\\".to_owned(),
+                _ => (code as char).to_string(),
+            };
+            glyphs.arg("-annotate").arg(format!("+0+{}", (code - 32) as usize * 64 + 49)).arg(ch);
+        }
+        glyphs.args(["-resize", "25%", "-depth", "8"])
+            .arg(format!("gray:{}/mono.gray", out.display()));
+        run_step(log, glyphs)?;
+
         let mut ld = Command::new(&tc.ld);
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
-                                  "-o", "desktop_assets.o", "planet.rgb", "labels.gray"]);
+                                  "-o", "desktop_assets.o", "planet.rgb", "labels.gray", "mono.gray"]);
         run_step(log, ld)?;
     }
     Ok(object)

@@ -77,7 +77,7 @@ static Rect close_button(Rect r) {
 }
 
 static void panel(Rect r, uint32_t edge, uint32_t fill) {
-    box(R(r.x,r.y+4,r.w,r.h),15,0x050913);
+    shadow(r,15);
     box(r,15,edge);
     box(R(r.x+1,r.y+1,r.w-2,r.h-2),14,fill);
 }
@@ -115,8 +115,8 @@ static void draw_window(enum window id) {
 }
 
 static void draw_panels(void) {
-    box(R(0,0,width,48),0,0x0d1523);
-    box(R(0,47,width,1),0,0x253049);
+    tint(R(0,0,width,48),0,0x111b2b,186);
+    tint(R(0,47,width,1),0,WHITE,30);
     // Small orbital mark.
     disk(29,23,10,accent);
     stroke(14,30,30,-14,2,0x0d1523);
@@ -130,7 +130,9 @@ static void draw_panels(void) {
     power_icon(width-32,24,inside(TOP_POWER) ? accent : WHITE,inside(TOP_POWER) ? PANEL : 0x0d1523);
 
     Rect d = dock();
-    panel(d,0x35435c,0x101929);
+    shadow(d,22);
+    tint(d,22,0xc0d9ff,68);
+    tint(R(d.x+1,d.y+1,d.w-2,d.h-2),21,0x0b1425,188);
     terminal_icon(d.x+36,d.y+34,42);
     disk(d.x+94,d.y+34,21,0x243450);
     gear(d.x+94,d.y+34,WHITE,0x243450);
@@ -138,7 +140,7 @@ static void draw_panels(void) {
     for (enum window id = SHELL; id <= PREFS; id++) {
         if (!opened(id)) continue;
         Rect t = task(id);
-        box(t,10,id == focus || inside(t) ? 0x263954 : PANEL);
+        tint(t,13,id == focus ? accent : WHITE,id == focus ? 45 : inside(t) ? 38 : 14);
         centered(id == SHELL ? MOS : SETTINGS,t,WHITE);
         if (id == focus) box(R(t.x+46,t.y+t.h-4,56,3),1,accent);
     }
@@ -181,7 +183,7 @@ static void draw_popup(void) {
 
 static int paint(void) {
     background();
-    if (inside(ICON)) box(ICON,14,0x1b2b41);
+    if (inside(ICON)) tint(ICON,18,0x709ad1,44);
     terminal_icon(72,110,66);
     centered(MOS,R(20,147,104,30),WHITE);
     draw_window(other(focus));
