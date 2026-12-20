@@ -5,7 +5,8 @@ enum window { NONE, SHELL, PREFS };
 enum popup { CLOSED, MENU, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS };
 static enum window focus, drag;
 static enum popup popup;
-static Rect windows[3];
+static Rect windows[3], normal[3];
+static int minimized[3], maximized[3];
 static int mx, my, grab_x, grab_y;
 static int mos_pid, settings_open;
 static struct tty_screen screen;
@@ -31,6 +32,10 @@ static int opened(enum window id) {
     return id == SHELL ? mos_pid > 0 : id == PREFS && settings_open;
 }
 
+static int visible(enum window id) {
+    return opened(id) && !minimized[id];
+}
+
 static enum window other(enum window id) {
     return id == SHELL ? PREFS : SHELL;
 }
@@ -45,6 +50,7 @@ static void activate(enum window id) {
         sys_tty_read(&screen);
     }
     if (id == PREFS) settings_open = 1;
+    minimized[id] = 0;
     focus = id;
 }
 
@@ -53,7 +59,9 @@ static void close_window(enum window id) {
         if (mos_pid > 0) sys_kill(mos_pid);
         mos_pid = 0;
     } else settings_open = 0;
-    if (focus == id) focus = opened(other(id)) ? other(id) : NONE;
+    if (maximized[id]) windows[id] = normal[id];
+    maximized[id] = minimized[id] = 0;
+    if (focus == id) focus = visible(other(id)) ? other(id) : NONE;
     drag = NONE;
 }
 
@@ -68,13 +76,20 @@ static Rect task(enum window id) {
     return R(d.x+140+(id == PREFS && opened(SHELL) ? 156 : 0),d.y+10,148,48);
 }
 
-static Rect swatch(int i) {
+static Rect palette(void) {
     Rect r = windows[PREFS];
-    return R(r.x+28+68*i,r.y+136,48,48);
+    return R(r.x+(r.w-376)/2,r.y+(r.h-218)/2,376,218);
 }
 
-static Rect close_button(Rect r) {
-    return R(r.x+r.w-40,r.y+4,32,32);
+static Rect swatch(int i) {
+    Rect r = palette();
+    return R(r.x+28+68*i,r.y+136,49,49);
+}
+
+enum control { CLOSE, MAXIMIZE, MINIMIZE };
+
+static Rect button(Rect r, enum control c) {
+    return R(r.x+r.w-40-36*c,r.y+4,32,32);
 }
 
 static void panel(Rect r, uint32_t edge, uint32_t fill) {
@@ -89,8 +104,8 @@ static enum label title_for(enum window id) {
 }
 
 static void draw_window(enum window id) {
-    if (!opened(id)) return;
-    Rect r = windows[id], b = close_button(r);
+    if (!visible(id)) return;
+    Rect r = windows[id], b = button(r,CLOSE);
     int active = focus == id;
     panel(r,active ? accent : 0x344055,INK);
     box(R(r.x+1,r.y+1,r.w-2,39),14,PANEL);
@@ -98,6 +113,19 @@ static void draw_window(enum window id) {
     if (id == SHELL) terminal_icon(r.x+24,r.y+20,24);
     else gear(r.x+24,r.y+20,accent,PANEL);
     label(title_for(id),r.x+46,r.y+20,active ? WHITE : MUTED);
+    Rect m = button(r,MINIMIZE), z = button(r,MAXIMIZE);
+    if (inside(m)) box(m,9,0x354460);
+    stroke(m.x+10,m.y+19,12,0,1,WHITE);
+    uint32_t bg = inside(z) ? 0x354460 : PANEL;
+    if (inside(z)) box(z,9,bg);
+    if (maximized[id]) {
+        box(R(z.x+12,z.y+8,12,12),2,WHITE);
+        box(R(z.x+14,z.y+10,8,8),1,bg);
+        z.x -= 2;
+        z.y += 2;
+    }
+    box(R(z.x+10,z.y+10,12,12),2,WHITE);
+    box(R(z.x+12,z.y+12,8,8),1,bg);
     if (inside(b)) box(b,9,0xac354e);
     stroke(b.x+11,b.y+11,10,10,1,WHITE);
     stroke(b.x+21,b.y+11,-10,10,1,WHITE);
@@ -105,6 +133,7 @@ static void draw_window(enum window id) {
         console(r,&screen,active && popup == CLOSED);
         return;
     }
+    r = palette();
     label(ACCENT,r.x+30,r.y+75,WHITE);
     label(DESCRIPTION,r.x+30,r.y+103,MUTED);
     for (int i = 0; i < 5; i++) {
@@ -229,20 +258,29 @@ static void click(void) {
         if (inside(R(d.x+8,d.y,56,d.h))) { activate(SHELL); return; }
         if (inside(R(d.x+66,d.y,56,d.h))) { activate(PREFS); return; }
         for (enum window id = SHELL; id <= PREFS; id++)
-            if (opened(id) && inside(task(id))) focus = id;
+            if (opened(id) && inside(task(id))) activate(id);
         return;
     }
     enum window id = focus;
-    if (!opened(id) || !inside(windows[id])) id = other(id);
-    if (opened(id) && inside(windows[id])) {
+    if (!visible(id) || !inside(windows[id])) id = other(id);
+    if (visible(id) && inside(windows[id])) {
         focus = id;
         Rect r = windows[id];
-        if (inside(close_button(r))) {
+        if (inside(button(r,CLOSE))) {
             if (id == SHELL && screen.mode != TTY_SHELL)
                 sys_tty_input(screen.mode == TTY_FILENAME ? 27 : 0x18);
             else close_window(id);
-        }
-        else if (my < r.y+40) {
+        } else if (inside(button(r,MINIMIZE))) {
+            minimized[id] = 1;
+            focus = visible(other(id)) ? other(id) : NONE;
+        } else if (inside(button(r,MAXIMIZE))) {
+            if (maximized[id]) windows[id] = normal[id];
+            else {
+                normal[id] = r;
+                windows[id] = R(0,48,width,dock().y-48);
+            }
+            maximized[id] = !maximized[id];
+        } else if (my < r.y+40 && !maximized[id]) {
             drag = id;
             grab_x = mx-r.x;
             grab_y = my-r.y;
@@ -282,14 +320,14 @@ struct state {
     enum popup popup;
     uint32_t accent;
     Rect win[3], dock;
-    int open[3];
+    int shown[3];
 };
 
 static struct state snapshot(void) {
     struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock()};
     for (int i = SHELL; i <= PREFS; i++) {
         s.win[i] = windows[i];
-        s.open[i] = opened(i);
+        s.shown[i] = visible(i);
     }
     return s;
 }
@@ -313,36 +351,50 @@ static void invalidate(struct state *old) {
     if (old->popup != popup) {
         if (old->popup) damage_panel(old->popup == MENU ? MENU_BOX : DIALOG);
         if (popup) damage_panel(popup == MENU ? MENU_BOX : DIALOG);
-        if (opened(SHELL)) damage(R(windows[SHELL].x+16+8*screen.col,windows[SHELL].y+52+16*screen.row,8,16));
+        if (visible(SHELL)) damage(cell(windows[SHELL],screen.col,screen.row));
     }
     if (popup == MENU) {
         hover(old,option(0));
         hover(old,option(1));
     } else if (popup) hover(old,action(0));
-    if (old->dock.w != dock().w || old->focus != focus || style) {
+    if (old->dock.w != dock().w) {
         damage_panel(old->dock);
         damage_panel(dock());
+    } else {
+        if (style) damage(R(dock().x+12,dock().y+10,48,48));
+        if (old->focus != focus || style) {
+            if (old->focus) damage(task(old->focus));
+            if (focus) damage(task(focus));
+        }
+    }
+    /* Only the shared area changes layer order when focus switches. */
+    if (old->focus != focus && visible(SHELL) && visible(PREFS)) {
+        Rect a = windows[SHELL], b = windows[PREFS];
+        int x = a.x > b.x ? a.x : b.x, y = a.y > b.y ? a.y : b.y;
+        int right = a.x+a.w < b.x+b.w ? a.x+a.w : b.x+b.w;
+        int bottom = a.y+a.h < b.y+b.h ? a.y+a.h : b.y+b.h;
+        if (right+40 > x && bottom+40 > y) damage_panel(R(x,y,right-x,bottom-y));
     }
     for (int i = SHELL; i <= PREFS; i++) {
         Rect a = old->win[i], b = windows[i];
-        if (old->open[i] != opened(i) || a.x != b.x || a.y != b.y || a.w != b.w || a.h != b.h) {
-            if (old->open[i]) damage_panel(a);
-            if (opened(i)) damage_panel(b);
+        if (old->shown[i] != visible(i) || a.x != b.x || a.y != b.y || a.w != b.w || a.h != b.h) {
+            if (old->shown[i]) damage_panel(a);
+            if (visible(i)) damage_panel(b);
         }
-        if (!opened(i)) continue;
-        hover(old,task(i));
-        hover(old,close_button(b));
+        if (opened(i) && i != (int)focus) hover(old,task(i));
+        if (!visible(i)) continue;
+        for (int c = CLOSE; c <= MINIMIZE; c++) hover(old,button(b,c));
         if (i == PREFS)
             for (int j = 0; j < 5; j++) hover(old,swatch(j));
         if (style || old->focus != focus) {
-            if (i == PREFS) damage(b);
-            else {
-                damage(R(b.x,b.y,b.w,40));
-                damage(R(b.x,b.y+40,1,b.h-40));
-                damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
-                damage(R(b.x,b.y+b.h-16,b.w,16));
-                damage(R(b.x+16+8*screen.col,b.y+52+16*screen.row,8,16));
-            }
+            damage(R(b.x,b.y,b.w,40));
+            damage(R(b.x,b.y+40,1,b.h-40));
+            damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
+            damage(R(b.x,b.y+b.h-16,b.w,16));
+            if (i == SHELL) damage(cell(b,screen.col,screen.row));
+            if (i == PREFS && style)
+                for (int j = 0; j < 5; j++)
+                    if (accents[j] == old->accent || accents[j] == accent) damage(swatch(j));
         }
     }
 }
@@ -353,7 +405,7 @@ static void update_tty(void) {
     if (n < 0) { close_window(SHELL); return; }
     if (!n) return;
     Rect r = windows[SHELL];
-    for (unsigned y = 0; y < TTY_ROWS; y++) {
+    for (unsigned y = 0; visible(SHELL) && y < TTY_ROWS; y++) {
         int left = TTY_COLS, right = -1;
         for (unsigned x = 0; x < TTY_COLS; x++) {
             if (screen.cells[y][x] == next.cells[y][x] &&
@@ -361,10 +413,14 @@ static void update_tty(void) {
             if (left == TTY_COLS) left = x;
             right = x;
         }
-        if (right >= left) damage(R(r.x+16+left*8,r.y+52+y*16,(right-left+1)*8,16));
+        if (right >= left) {
+            Rect span = cell(r,left,y);
+            span.w *= right-left+1;
+            damage(span);
+        }
     }
     if (screen.mode != next.mode) {
-        damage(R(r.x,r.y,r.w,40));
+        if (visible(SHELL)) damage(R(r.x,r.y,r.w,40));
         damage(task(SHELL));
     }
     screen = next;

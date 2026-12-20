@@ -38,6 +38,7 @@ void centered(enum label id, Rect r, uint32_t color);
 void terminal_icon(int x, int y, int size);
 void gear(int x, int y, uint32_t color, uint32_t bg);
 void power_icon(int x, int y, uint32_t color, uint32_t bg);
+Rect cell(Rect r, int x, int y);
 void console(Rect r, const struct tty_screen *s, int focus);
 
 #endif

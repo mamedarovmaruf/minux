@@ -298,6 +298,14 @@ void power_icon(int x, int y, uint32_t c, uint32_t bg) {
     stroke(x,y-11,0,11,1,c);
 }
 
+/* Keep the TTY geometry stable across window transitions. */
+Rect cell(Rect r, int x, int y) {
+    int scale = r.w >= 16*TTY_COLS+32 && r.h >= 32*TTY_ROWS+66 ? 2 : 1;
+    int w = 8*scale, h = 16*scale;
+    return (Rect){r.x+(r.w-w*TTY_COLS)/2+x*w,
+                  r.y+39+(r.h-40-h*TTY_ROWS)/2+y*h,w,h};
+}
+
 void console(Rect r, const struct tty_screen *s, int focus) {
     static const uint32_t colors[] = {
         INK,0x457acf,0x42ae84,0x359eac,0xe76576,0xb078de,0xd18d59,0xd5deec,
@@ -306,23 +314,24 @@ void console(Rect r, const struct tty_screen *s, int focus) {
     for (unsigned y = 0; y < TTY_ROWS; y++)
         for (unsigned x = 0; x < TTY_COLS; x++) {
             uint16_t entry = s->cells[y][x];
-            int px = r.x + 16 + x*8, py = r.y + 52 + y*16;
-            if (!intersects((Rect){px,py,8,16})) continue;
-            if (entry >> 12) box((Rect){px,py,8,16},0,colors[entry >> 12]);
+            Rect c = cell(r,x,y);
+            if (!intersects(c)) continue;
+            int k = c.w/8;
+            if (entry >> 12) box(c,0,colors[entry >> 12]);
             unsigned ch = entry & 255;
             if (ch > 32 && ch < 127) {
                 const uint8_t *mask = _binary_mono_gray_start + (ch-32)*128;
                 for (int j = 0; j < 16; j++)
                     for (int i = 0; i < 8; i++)
-                        if (mask[j*8+i]) pixel(px+i,py+j,colors[(entry>>8)&15],mask[j*8+i]);
+                        if (mask[j*8+i]) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,colors[(entry>>8)&15],mask[j*8+i]);
             } else if (ch >= 127 || (ch && ch < 32)) {
                 const uint8_t *glyph = font8x16[ch];
                 for (int j = 0; j < 16; j++) {
                     if (!glyph[j]) continue;
                     for (int i = 0; i < 8; i++)
-                        if (glyph[j] & (128 >> i)) pixel(px+i,py+j,colors[(entry>>8)&15],255);
+                        if (glyph[j] & (128 >> i)) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,colors[(entry>>8)&15],255);
                 }
             }
-            if (focus && x == s->col && y == s->row) box((Rect){px,py+14,8,2},0,accent);
+            if (focus && x == s->col && y == s->row) box((Rect){c.x,c.y+14*k,c.w,2*k},0,accent);
         }
 }

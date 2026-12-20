@@ -122,6 +122,8 @@ The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the 
 
 Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The two launcher icons stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
 
+Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
+
 Click Mino beside MOS and enter an 8.3 filename. Both share one terminal task. `SYS_TTY_MODE` switches to an alternate screen for the filename prompt and the existing Mino editor. Clicking Mino again focuses the editor. Ctrl+S saves, Ctrl+X or × requests exit, and Esc cancels the filename prompt. Returning to MOS restores even a partially typed command.
 
 - `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
@@ -206,6 +208,8 @@ qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=i
 
 ### Desktop checks in QEMU 10.0.13
 
+- Compared main (`9b76dc1`) and partial presentation at 1920 × 1080 with standard VGA. Temporary instrumentation counted bytes copied to the framebuffer for ten horizontal 40-pixel steps 120 ms apart over plain wallpaper. Each step went from 8,294,400 bytes to two 32 × 32 rectangles (8,192 bytes total). Both runs made zero presentations in one idle second.
+- Tested the four corners, hover, overlapping tasks, dragging and closing. Restoring from the dock and toggling maximize preserved the partially typed MOS command, the unsaved Mino buffer and the settings window. Saved a new `zz7.txt` in a temporary disk snapshot and reopened it in the same boot. All 35 QEMU screen captures matched a temporary build forced to redraw the full scene on each change.
 - Clean build and headless QEMU launches through `cargo run` and `cargo run -- --mos`. Compared unobstructed areas of the 1920 × 1080 desktop with the filtered wallpaper. Mouse tests used injected QEMU input. Physical pointer capture was not tested here.
 - Moved the Bibata pointer, opened MOS from the desktop and ran `help`, `fetch` and `echo ok`. Verified the accent change, task switching, keyboard focus and task removal on close.
 - In separate runs, confirmed reboot (QMP `guest-reset` followed by a fresh desktop) and shutdown (QMP `guest-shutdown`, QEMU exit code 0).
