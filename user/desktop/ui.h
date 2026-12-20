@@ -23,7 +23,10 @@ extern int width, height;
 extern uint32_t accent;
 
 int ui_init(void);
-void background(void);
+void damage(Rect r);
+void damage_panel(Rect r);
+void compose(void);
+int intersects(Rect r);
 int present(int x, int y);
 void tint(Rect r, int radius, uint32_t color, unsigned opacity);
 void shadow(Rect r, int radius);

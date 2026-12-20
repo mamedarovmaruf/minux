@@ -41,7 +41,8 @@ enum {
     SYS_TTY_OPEN,
     SYS_TTY_READ,
     SYS_TTY_INPUT,
-    SYS_POWEROFF
+    SYS_POWEROFF,
+    SYS_VIDEO_RECT
 };
 
 /* Present exactly width * height packed 0x00RRGGBB words, top row first.

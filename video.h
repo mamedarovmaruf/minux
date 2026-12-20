@@ -27,6 +27,7 @@ const struct video_info *video_get(void);
 
 uint32_t video_color(uint8_t vga_index);
 
+void video_present_rect(const uint32_t *pixels, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 void video_present(const uint32_t *pixels);
 void video_clear(uint32_t px);
 void video_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px);

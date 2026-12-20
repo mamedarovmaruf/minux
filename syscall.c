@@ -154,6 +154,26 @@ uint32_t syscall_handler(struct regs *r) {
     case SYS_VIDEO_PRESENT:
         ret = present(a, b);
         break;
+    case SYS_VIDEO_RECT: {
+        /* Same full-width source layout as PRESENT. Validate every accessed
+           row before writing any pixels. Coordinates are packed as 16:16. */
+        const struct video_info *v = video_get();
+        uint32_t x = c >> 16, y = c & 65535, w = d >> 16, h = d & 65535;
+        if (!v->graphics) { ret = VIDEO_UNAVAILABLE; break; }
+        if (pid != video_owner) { ret = VIDEO_BUSY; break; }
+        ret = VIDEO_INVALID;
+        if (!w || !h || x >= v->width || y >= v->height ||
+            w > v->width-x || h > v->height-y || (a & 3) ||
+            v->width > UINT32_MAX / 4 / v->height || b != v->width*v->height*4 ||
+            a < USER_BASE || a >= USER_STACK_TOP || b > USER_STACK_TOP-a) break;
+        uint32_t row = 0;
+        for (; row < h; row++)
+            if (!user_range_ok(a + ((y+row)*v->width+x)*4, w*4)) break;
+        if (row != h) break;
+        video_present_rect((const uint32_t *)(uintptr_t)a, x, y, w, h);
+        ret = 0;
+        break;
+    }
     case SYS_INPUT_EVENT:
         if (video_owner != sched_current()->pid) { ret = VIDEO_BUSY; break; }
         if (!user_range_ok(a, sizeof(struct input_event))) { ret = VIDEO_INVALID; break; }

@@ -181,8 +181,7 @@ static void draw_popup(void) {
     }
 }
 
-static int paint(void) {
-    background();
+void compose(void) {
     if (inside(ICON)) tint(ICON,18,0x709ad1,44);
     terminal_icon(72,110,66);
     centered(MOS,R(20,147,104,30),WHITE);
@@ -190,7 +189,6 @@ static int paint(void) {
     draw_window(focus);
     draw_panels();
     draw_popup();
-    return present(mx,my);
 }
 
 static void click(void) {
@@ -254,6 +252,95 @@ static void handle(struct input_event e) {
     }
 }
 
+/* Compare once per batch, so many relative events cause one move. */
+struct state {
+    int x, y;
+    enum window focus;
+    enum popup popup;
+    uint32_t accent;
+    Rect win[3], dock;
+    int open[3];
+};
+
+static struct state snapshot(void) {
+    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock()};
+    for (int i = SHELL; i <= PREFS; i++) {
+        s.win[i] = windows[i];
+        s.open[i] = opened(i);
+    }
+    return s;
+}
+
+static void hover(struct state *old, Rect r) {
+    int was = old->x >= r.x && old->x < r.x+r.w && old->y >= r.y && old->y < r.y+r.h;
+    if (was != inside(r)) damage(r);
+}
+
+static void invalidate(struct state *old) {
+    int style = old->accent != accent;
+    if (style) {
+        damage(R(0,0,50,48));
+        damage(ICON);
+    }
+    hover(old,ICON);
+    hover(old,TOP_GEAR);
+    hover(old,TOP_POWER);
+    if (old->popup != popup) {
+        if (old->popup) damage_panel(old->popup == MENU ? MENU_BOX : DIALOG);
+        if (popup) damage_panel(popup == MENU ? MENU_BOX : DIALOG);
+        if (opened(SHELL)) damage(R(windows[SHELL].x+16+8*screen.col,windows[SHELL].y+52+16*screen.row,8,16));
+    }
+    if (popup == MENU) {
+        hover(old,option(0));
+        hover(old,option(1));
+    } else if (popup) hover(old,action(0));
+    if (old->dock.w != dock().w || old->focus != focus || style) {
+        damage_panel(old->dock);
+        damage_panel(dock());
+    }
+    for (int i = SHELL; i <= PREFS; i++) {
+        Rect a = old->win[i], b = windows[i];
+        if (old->open[i] != opened(i) || a.x != b.x || a.y != b.y || a.w != b.w || a.h != b.h) {
+            if (old->open[i]) damage_panel(a);
+            if (opened(i)) damage_panel(b);
+        }
+        if (!opened(i)) continue;
+        hover(old,task(i));
+        hover(old,close_button(b));
+        if (i == PREFS)
+            for (int j = 0; j < 5; j++) hover(old,swatch(j));
+        if (style || old->focus != focus) {
+            if (i == PREFS) damage(b);
+            else {
+                damage(R(b.x,b.y,b.w,40));
+                damage(R(b.x,b.y+40,1,b.h-40));
+                damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
+                damage(R(b.x,b.y+b.h-16,b.w,16));
+                damage(R(b.x+16+8*screen.col,b.y+52+16*screen.row,8,16));
+            }
+        }
+    }
+}
+
+static void update_tty(void) {
+    static struct tty_screen next;
+    int n = sys_tty_read(&next);
+    if (n < 0) { close_window(SHELL); return; }
+    if (!n) return;
+    Rect r = windows[SHELL];
+    for (unsigned y = 0; y < TTY_ROWS; y++) {
+        int left = TTY_COLS, right = -1;
+        for (unsigned x = 0; x < TTY_COLS; x++) {
+            if (screen.cells[y][x] == next.cells[y][x] &&
+                ((screen.row == y && screen.col == x) == (next.row == y && next.col == x))) continue;
+            if (left == TTY_COLS) left = x;
+            right = x;
+        }
+        if (right >= left) damage(R(r.x+16+left*8,r.y+52+y*16,(right-left+1)*8,16));
+    }
+    screen = next;
+}
+
 int main(void) {
     if (!ui_init()) return 1;
     mx = width/2;
@@ -261,9 +348,9 @@ int main(void) {
     int w = TTY_COLS*8+32, h = TTY_ROWS*16+66;
     windows[SHELL] = R((width-w)/2,clamp((height-h)/2-20,48,dock().y-h),w,h);
     windows[PREFS] = R((width-376)/2,(height-218)/2,376,218);
-    if (paint() < 0) return 1;
-    int dirty = 0;
+    if (present(mx,my) < 0) return 1;
     for (;;) {
+        struct state old = snapshot();
         struct input_event e;
         /* Drain one queue per refresh. */
         for (int i = 0; i < 256; i++) {
@@ -271,15 +358,10 @@ int main(void) {
             if (n < 0) return 1;
             if (!n) break;
             handle(e);
-            dirty = 1;
         }
-        if (opened(SHELL)) {
-            int n = sys_tty_read(&screen);
-            if (n < 0) close_window(SHELL);
-            if (n) dirty = 1;
-        }
-        if (dirty && paint() < 0) return 1;
-        dirty = 0;
+        if (opened(SHELL)) update_tty();
+        invalidate(&old);
+        if (present(mx,my) < 0) return 1;
         sys_sleep(10);
     }
 }

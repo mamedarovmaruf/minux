@@ -114,6 +114,10 @@ See `syscall.h` for the ABI and `user/lib/ulib.h` for wrappers.
 - The owner polls `SYS_INPUT_EVENT(&event)` (1 for an event, 0 if empty, negative on error). `INPUT_KEY` carries a Set 1 code (bit 8 for E0) and value 1 for press or 0 for release. Overflow drops the oldest event.
 - `INPUT_REL` reports a signed delta for `REL_X` (right positive) or `REL_Y` (down positive). `INPUT_BUTTON` reports `BTN_LEFT`, `BTN_RIGHT` or `BTN_MIDDLE` with value 1 for press and 0 for release.
 
+### Partial presentation
+
+The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the screen. Only that owner can call `SYS_VIDEO_RECT` with the same full-size, tightly packed XRGB buffer and byte count. EDX packs x and y, ESI packs width and height (first value in the high 16 bits). The kernel checks the bounds and all source rows before copying through the physical pitch. Motion alone sends the clipped old and new Bibata rectangles. Scene changes recompose clipped regions in layer order, including shadows.
+
 ### Desktop and MOS window
 
 Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The two launcher icons stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.

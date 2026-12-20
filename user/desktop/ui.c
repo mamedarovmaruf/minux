@@ -13,6 +13,7 @@ extern const uint8_t _binary_planet_rgb_start[], _binary_planet_rgb_end[];
 extern const uint8_t _binary_labels_gray_start[], _binary_labels_gray_end[];
 extern const uint8_t _binary_mono_gray_start[], _binary_mono_gray_end[];
 static uint32_t wall[MAX_PIXELS], frame[MAX_PIXELS];
+static Rect clip;
 static int lengths[LABEL_COUNT];
 int width, height;
 uint32_t accent = 0x65baff;
@@ -25,7 +26,7 @@ static uint32_t mix(uint32_t bg, uint32_t fg, unsigned alpha) {
 }
 
 static void pixel(int x, int y, uint32_t color, unsigned alpha) {
-    if ((unsigned)x >= (unsigned)width || (unsigned)y >= (unsigned)height) return;
+    if (x < clip.x || y < clip.y || x >= clip.x+clip.w || y >= clip.y+clip.h) return;
     uint32_t *p = &frame[y * width + x];
     *p = mix(*p, color, alpha);
 }
@@ -75,11 +76,80 @@ int ui_init(void) {
     return 1;
 }
 
-void background(void) {
-    kmemcpy(frame, wall, width * height * 4);
+/* frame caches the cursor-free scene. Only redraw invalidated layers. */
+#define MAX_DAMAGE 64
+static Rect pending[MAX_DAMAGE];
+static int count;
+
+static Rect clipped(Rect r) {
+    if (r.x < 0) { r.w += r.x; r.x = 0; }
+    if (r.y < 0) { r.h += r.y; r.y = 0; }
+    if (r.x+r.w > width) r.w = width-r.x;
+    if (r.y+r.h > height) r.h = height-r.y;
+    return r;
+}
+
+int intersects(Rect r) {
+    return r.x < clip.x+clip.w && clip.x < r.x+r.w &&
+           r.y < clip.y+clip.h && clip.y < r.y+r.h;
+}
+
+void damage(Rect r) {
+    r = clipped(r);
+    if (r.w <= 0 || r.h <= 0) return;
+    for (int i = 0; i < count; i++) {
+        Rect a = pending[i];
+        if (r.x >= a.x && r.y >= a.y && r.x+r.w <= a.x+a.w && r.y+r.h <= a.y+a.h) return;
+        if (a.x >= r.x && a.y >= r.y && a.x+a.w <= r.x+r.w && a.y+a.h <= r.y+r.h) {
+            pending[i--] = pending[--count];
+            continue;
+        }
+        /* Coalesce nearby old/new window positions without joining distant
+           rectangles across untouched desktop space. */
+        int x = a.x < r.x ? a.x : r.x, y = a.y < r.y ? a.y : r.y;
+        int end_x = a.x+a.w > r.x+r.w ? a.x+a.w : r.x+r.w;
+        int end_y = a.y+a.h > r.y+r.h ? a.y+a.h : r.y+r.h;
+        if ((end_x-x)*(end_y-y) <= a.w*a.h + r.w*r.h) {
+            pending[i] = (Rect){x,y,end_x-x,end_y-y};
+            return;
+        }
+    }
+    if (count == MAX_DAMAGE) {
+        count = 0;
+        r = (Rect){0,0,width,height};
+    }
+    pending[count++] = r;
+}
+
+void damage_panel(Rect r) {
+    damage((Rect){r.x-20,r.y-14,r.w+40,r.h+40});
+}
+
+static int send_rect(Rect r) {
+    return sys_video_rect(frame,width*height*4,r.x,r.y,r.w,r.h);
 }
 
 int present(int x, int y) {
+    static Rect last;
+    Rect cursor = clipped((Rect){x-POINTER_HOT_X,y-POINTER_HOT_Y,POINTER_SIZE,POINTER_SIZE});
+    int moved = cursor.x != last.x || cursor.y != last.y || cursor.w != last.w || cursor.h != last.h;
+    int first = !last.w;
+    if (!first && !count && !moved) return 0;
+    if (first) damage((Rect){0,0,width,height});
+    for (int i = 0; i < count; i++) {
+        clip = pending[i];
+        for (int j = 0; j < clip.h; j++) {
+            int offset = (clip.y+j)*width+clip.x;
+            kmemcpy(frame+offset, wall+offset, clip.w*4);
+        }
+        compose();
+    }
+
+    /* Temporarily overlay Bibata so even overlapping updates include it. */
+    clip = cursor;
+    uint32_t saved[POINTER_SIZE][POINTER_SIZE];
+    for (int j = 0; j < cursor.h; j++)
+        kmemcpy(saved[j], frame+(cursor.y+j)*width+cursor.x, cursor.w*4);
     /* Bibata Modern Ice, composited last and clipped by pixel(). */
     for (int j = 0; j < POINTER_SIZE; j++)
         for (int i = 0; i < POINTER_SIZE; i++) {
@@ -87,14 +157,26 @@ int present(int x, int y) {
             if (p) pixel(x + i - POINTER_HOT_X, y + j - POINTER_HOT_Y,
                          (p & 255) * 0x010101, p >> 8);
         }
-    return sys_video_present(frame, width * height * 4);
+    int rc = 0;
+    if (first) rc = sys_video_present(frame,width*height*4);
+    else {
+        for (int i = 0; i < count && !rc; i++) rc = send_rect(pending[i]);
+        if (moved && !rc) rc = send_rect(last);
+        if (moved && !rc) rc = send_rect(cursor);
+    }
+    for (int j = 0; j < cursor.h; j++)
+        kmemcpy(frame+(cursor.y+j)*width+cursor.x, saved[j], cursor.w*4);
+    last = cursor;
+    count = 0;
+    return rc;
 }
 
 /* Sample only curved corners at 4x4 subpixels. Flat spans stay inexpensive. */
 void tint(Rect r, int radius, uint32_t color, unsigned opacity) {
+    if (!intersects(r)) return;
     for (int y = 0; y < r.h; y++) {
         int py = r.y + y;
-        if ((unsigned)py >= (unsigned)height) continue;
+        if (py < clip.y || py >= clip.y+clip.h) continue;
         int dy = radius - (y < r.h/2 ? y : r.h-1-y);
         int start = dy > 0 ? radius : 0;
         for (int x = 0; x < start; x++) {
@@ -108,8 +190,8 @@ void tint(Rect r, int radius, uint32_t color, unsigned opacity) {
             pixel(r.x+r.w-1-x, py, color, opacity*count/16);
         }
         int from = r.x + start, to = r.x + r.w - start;
-        if (from < 0) from = 0;
-        if (to > width) to = width;
+        if (from < clip.x) from = clip.x;
+        if (to > clip.x+clip.w) to = clip.x+clip.w;
         uint32_t *row = frame + py*width;
         if (opacity == 255) {
             for (int x = from; x < to; x++) row[x] = color;
@@ -126,6 +208,7 @@ void box(Rect r, int radius, uint32_t color) {
 /* Soft edge falloff from a rounded silhouette shifted six pixels down. */
 void shadow(Rect r, int radius) {
     for (int y = -14; y < r.h+26; y++) {
+        if (r.y+y < clip.y || r.y+y >= clip.y+clip.h) continue;
         int dy = y < r.h/2+6 ? radius+6-y : y-r.h+radius-5;
         if (dy < 0) dy = 0;
         for (int x = -20; x < r.w/2; x++) {
@@ -143,6 +226,7 @@ void shadow(Rect r, int radius) {
 }
 
 void disk(int x, int y, int r, uint32_t c) {
+    if (!intersects((Rect){x-r,y-r,2*r+1,2*r+1})) return;
     for (int j = -r; j <= r; j++)
         for (int i = -r; i <= r; i++) {
             int d = r*r - i*i - j*j;
@@ -154,7 +238,8 @@ void disk(int x, int y, int r, uint32_t c) {
 /* Round-ended strokes, with squared distances in eighths of a pixel. */
 void stroke(int x, int y, int dx, int dy, int weight, uint32_t c) {
     int len = dx*dx + dy*dy;
-    if (!len) return;
+    if (!len || !intersects((Rect){x+(dx<0?dx:0)-weight,y+(dy<0?dy:0)-weight,
+                                   (dx<0?-dx:dx)+2*weight+1,(dy<0?-dy:dy)+2*weight+1})) return;
     for (int j = (dy < 0 ? dy : 0)-weight; j <= (dy > 0 ? dy : 0)+weight; j++)
         for (int i = (dx < 0 ? dx : 0)-weight; i <= (dx > 0 ? dx : 0)+weight; i++) {
             int count = 0;
@@ -172,6 +257,7 @@ void stroke(int x, int y, int dx, int dy, int weight, uint32_t c) {
 }
 
 void label(enum label id, int x, int cy, uint32_t c) {
+    if (!intersects((Rect){x,cy-16,lengths[id],32})) return;
     const uint8_t *p = _binary_labels_gray_start + id * LABEL_W * LABEL_H;
     for (int j = 0; j < LABEL_H; j++)
         for (int i = 0; i < lengths[id]; i++) {
@@ -221,6 +307,7 @@ void console(Rect r, const struct tty_screen *s, int focus) {
         for (unsigned x = 0; x < TTY_COLS; x++) {
             uint16_t entry = s->cells[y][x];
             int px = r.x + 16 + x*8, py = r.y + 52 + y*16;
+            if (!intersects((Rect){px,py,8,16})) continue;
             if (entry >> 12) box((Rect){px,py,8,16},0,colors[entry >> 12]);
             unsigned ch = entry & 255;
             if (ch > 32 && ch < 127) {
