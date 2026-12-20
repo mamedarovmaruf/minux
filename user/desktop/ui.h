@@ -8,7 +8,8 @@
 enum label {
     MINUX, DESKTOP, MOS, SETTINGS, ACCENT, APPEARANCE, RESTART, POWEROFF,
     ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
-    WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LIGHT, DARK, LABEL_COUNT
+    WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LIGHT, DARK,
+    FILES, APPS, NAME, BYTES, EMPTY, DISK_ERROR, USE_MINO, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -46,6 +47,7 @@ void shadow(Rect r, int radius);
 void box(Rect r, int radius, uint32_t color);
 void disk(int x, int y, int radius, uint32_t color);
 void stroke(int x, int y, int dx, int dy, int weight, uint32_t color);
+void ascii_text(const char *text, int x, int cy, uint32_t color);
 void label(enum label id, int x, int center_y, uint32_t color);
 void centered(enum label id, Rect r, uint32_t color);
 void terminal_icon(int x, int y, int size);

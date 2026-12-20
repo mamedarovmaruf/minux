@@ -1,0 +1,11 @@
+#ifndef DESKTOP_FILES_H
+#define DESKTOP_FILES_H
+#include "ui.h"
+
+void folder_icon(int x, int y, int size);
+void files_refresh(void);
+void files_reset(void);
+void files_draw(Rect r);
+enum label files_click(Rect r, int x, int y);
+void files_cancel_click(void);
+#endif

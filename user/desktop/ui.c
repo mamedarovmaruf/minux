@@ -443,3 +443,15 @@ void console(Rect r, const struct tty_screen *s, int focus) {
             if (focus && x == s->col && y == s->row) box((Rect){c.x,c.y+14*k,c.w,2*k},0,accent);
         }
 }
+
+/* FAT 8.3 names and byte counts use the existing monospace glyph atlas. */
+void ascii_text(const char *text, int x, int cy, uint32_t color) {
+    for (; *text; text++, x += 8) {
+        unsigned ch = (uint8_t)*text;
+        if (ch < 32 || ch > 126) ch = '?';
+        const uint8_t *mask = _binary_mono_gray_start + (ch-32)*128;
+        for (int j = 0; j < 16; j++)
+            for (int i = 0; i < 8; i++)
+                if (mask[j*8+i]) pixel(x+i,cy-8+j,color,mask[j*8+i]);
+    }
+}
