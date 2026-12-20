@@ -16,6 +16,10 @@ int      sys_video_mode(struct video_mode *out);
 int      sys_video_present(const uint32_t *pixels, uint32_t bytes);
 int      sys_input_event(struct input_event *out);
 uint32_t sys_disk_sectors(void);
+int      sys_tty_open(void);
+int      sys_tty_read(struct tty_screen *out);
+int      sys_tty_input(uint8_t c);
+int      sys_poweroff(void);
 void     sys_reboot(void) __attribute__((noreturn));
 void     sys_halt(void) __attribute__((noreturn));
 

@@ -34,19 +34,22 @@ struct Options {
     clean: bool,
     debug: bool,
     new_disk: bool,
+    mos: bool,
 }
 
 fn parse_args() -> Result<Options, String> {
-    let mut o = Options { run: true, clean: false, debug: false, new_disk: false };
+    let mut o = Options { run: true, clean: false, debug: false, new_disk: false, mos: false };
     for arg in env::args().skip(1) {
         match arg.as_str() {
+            "--mos" => o.mos = true,
             "--no-run" => o.run = false,
             "--clean" => o.clean = true,
             "--debug" => o.debug = true,
             "--new-disk" => o.new_disk = true,
             "-h" | "--help" => {
                 println!(
-                    "Usage: cargo run -- [--no-run] [--clean] [--debug] [--new-disk]\n\n\
+                    "Usage: cargo run -- [--mos] [--no-run] [--clean] [--debug] [--new-disk]\n\n\
+                     \x20 --mos      start the standalone MOS console\n\
                      \x20 --no-run   build only, do not launch QEMU\n\
                      \x20 --clean    remove build/ and rebuild from scratch\n\
                      \x20 --debug    launch QEMU with -s -S (waits for GDB on port 1234)\n\
@@ -251,6 +254,53 @@ fn user_program_names() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+// Only desktop.elf links the decoded RGB wallpaper and UI label masks.
+fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, String> {
+    let object = out.join("desktop_assets.o");
+    let image = "assets/minuxplanet.webp";
+    let labels = "assets/desktop-labels.txt";
+    if is_stale(&object, &[image.into(), labels.into(), "src/main.rs".into()]) {
+        let tool = find_first(&["magick".into(), "convert".into()])
+            .ok_or("Install ImageMagick with WebP support and fonts-dejavu-core")?;
+        let mut cmd = Command::new(&tool);
+        cmd.args([image, "-filter", "Lanczos", "-resize", "1920x1080^",
+                  "-gravity", "West", "-extent", "1920x1080", "-depth", "8"]).arg(format!("rgb:{}/planet.rgb", out.display()));
+        run_step(log, cmd)?;
+
+        // One 320x32 grayscale mask per line, in the order used by desktop/ui.h.
+        let text = fs::read_to_string(labels).map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(&tool);
+        cmd.arg("-size").arg(format!("640x{}", text.lines().count() * 64))
+            .args(["xc:black", "-fill", "white", "-font", "DejaVu-Sans", "-pointsize", "32"]);
+        for (i, label) in text.lines().enumerate() {
+            cmd.arg("-annotate").arg(format!("+0+{}", i * 64 + 44)).arg(label);
+        }
+        cmd.args(["-resize", "50%", "-depth", "8"]).arg(format!("gray:{}/labels.gray", out.display()));
+        run_step(log, cmd)?;
+        // A separate mask per printable ASCII character preserves MOS's 8x16 grid.
+        let mut glyphs = Command::new(&tool);
+        glyphs.args(["-size", "32x6144", "xc:black", "-fill", "white",
+                     "-font", "DejaVu-Sans-Mono", "-pointsize", "52"]);
+        for code in 33u8..=126 {
+            let ch = match code {
+                b'%' => "%%".to_owned(),
+                b'\\' => r"\\".to_owned(),
+                _ => (code as char).to_string(),
+            };
+            glyphs.arg("-annotate").arg(format!("+0+{}", (code - 32) as usize * 64 + 49)).arg(ch);
+        }
+        glyphs.args(["-resize", "25%", "-depth", "8"])
+            .arg(format!("gray:{}/mono.gray", out.display()));
+        run_step(log, glyphs)?;
+
+        let mut ld = Command::new(&tc.ld);
+        ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
+                                  "-o", "desktop_assets.o", "planet.rgb", "labels.gray", "mono.gray"]);
+        run_step(log, ld)?;
+    }
+    Ok(object)
+}
+
 fn build_user_program(log: &Log, tc: &Toolchain, out_dir: &Path, name: &str) -> Result<PathBuf, String> {
     let prog_dir = Path::new(USER_DIR).join(name);
     let lib_dir = Path::new(USER_DIR).join("lib");
@@ -290,6 +340,9 @@ fn build_user_program(log: &Log, tc: &Toolchain, out_dir: &Path, name: &str) -> 
         objects.push(obj);
     }
 
+    if name == "desktop" {
+        objects.push(desktop_assets(log, tc, out_dir)?);
+    }
     let elf = out_dir.join(format!("{name}.elf"));
     let mut deps = objects.clone();
     deps.push(PathBuf::from(USER_LINKER));
@@ -365,12 +418,13 @@ fn prepare_disk(log: &Log, reset: bool) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn run_qemu(log: &Log, tc: &Toolchain, kernel: &Path, disk: &Path, debug: bool) -> Result<(), String> {
+fn run_qemu(log: &Log, tc: &Toolchain, kernel: &Path, disk: &Path, opts: &Options) -> Result<(), String> {
     let mut cmd = Command::new(&tc.qemu);
     cmd.arg("-kernel").arg(kernel);
     cmd.arg("-drive").arg(format!("file={},format=raw,if=ide", disk.display()));
     cmd.args(["-vga", "std"]);
-    if debug {
+    if opts.mos { cmd.args(["-append", "mos"]); }
+    if opts.debug {
         log.info("Debug mode: QEMU is waiting for GDB on localhost:1234");
         log.info("In another terminal: gdb build/kernel.elf -ex 'target remote :1234'");
         cmd.args(["-s", "-S"]);
@@ -399,7 +453,7 @@ fn build_and_run(log: &Log, opts: &Options) -> Result<(), String> {
 
     if opts.run {
         let disk = prepare_disk(log, opts.new_disk)?;
-        run_qemu(log, &tc, &kernel, &disk, opts.debug)?;
+        run_qemu(log, &tc, &kernel, &disk, opts)?;
     }
     Ok(())
 }

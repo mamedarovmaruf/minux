@@ -37,7 +37,11 @@ enum {
     SYS_VIDEO_MODE,
     SYS_VIDEO_PRESENT,
     SYS_INPUT_EVENT,
-    SYS_DISK_SECTORS
+    SYS_DISK_SECTORS,
+    SYS_TTY_OPEN,
+    SYS_TTY_READ,
+    SYS_TTY_INPUT,
+    SYS_POWEROFF
 };
 
 /* Present exactly width * height packed 0x00RRGGBB words, top row first.
@@ -48,7 +52,15 @@ struct video_mode {
 
 enum { VIDEO_INVALID = -1, VIDEO_UNAVAILABLE = -2, VIDEO_BUSY = -3 };
 
-enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON };
+/* One off-screen console for the display owner. Cells are VGA attribute:byte. */
+#define TTY_COLS 88
+#define TTY_ROWS 25
+struct tty_screen {
+    uint16_t cells[TTY_ROWS][TTY_COLS];
+    uint32_t row, col;
+};
+
+enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR };
 enum { REL_X, REL_Y };
 enum { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE };
 struct input_event {

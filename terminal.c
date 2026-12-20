@@ -1,6 +1,8 @@
 #include "terminal.h"
 #include "video.h"
 #include "io.h"
+#include "syscall.h"
+#include "kstring.h"
 
 #define TEXT_COLS   80
 #define TEXT_ROWS   25
@@ -20,6 +22,7 @@ static uint32_t cols = TEXT_COLS;
 static uint32_t rows = TEXT_ROWS;
 
 static int gfx = 0;
+static int offscreen, dirty;
 static uint32_t scale2 = 2;                 
 static uint32_t cell_w = 8, cell_h = 16;
 static uint32_t off_x = 0, off_y = 0;
@@ -31,6 +34,10 @@ static inline uint16_t vga_entry(char c, uint8_t attr) {
 }
 
 static void draw_cell(uint32_t x, uint32_t y, uint16_t entry, int underline) {
+    if (offscreen) {
+        dirty = 1;
+        return;
+    }
     uint8_t attr = (uint8_t)(entry >> 8);
     video_glyph(off_x + x * cell_w, off_y + y * cell_h, (uint8_t)(entry & 0xFF),
                 video_color(attr & 0x0F), video_color(attr >> 4), scale2, underline);
@@ -83,6 +90,11 @@ static void scroll(void) {
         video_copy(cells, cells + cols, (uint32_t)((rows - 1) * cols * sizeof(cells[0])));
         for (uint32_t x = 0; x < cols; x++) {
             cells[(rows - 1) * cols + x] = vga_entry(' ', color);
+        }
+        if (offscreen) {
+            row = (int)rows - 1;
+            dirty = 1;
+            return;
         }
         video_scroll(off_y, rows * cell_h, cell_h);
         video_fill(0, off_y + (rows - 1) * cell_h, video_get()->width, cell_h,
@@ -158,7 +170,8 @@ void clear_line(uint32_t y) {
     if (gfx) {
         hide_cursor();
         for (uint32_t x = 0; x < cols; x++) cells[y * cols + x] = vga_entry(' ', color);
-        video_fill(off_x, off_y + y * cell_h, cols * cell_w, cell_h, video_color(color >> 4));
+        if (offscreen) dirty = 1;
+        else video_fill(off_x, off_y + y * cell_h, cols * cell_w, cell_h, video_color(color >> 4));
     } else {
         for (uint32_t x = 0; x < cols; x++) VGA_MEMORY[y * TEXT_COLS + x] = vga_entry(' ', color);
     }
@@ -167,7 +180,7 @@ void clear_line(uint32_t y) {
 void clear_screen(void) {
     if (gfx) {
         for (uint32_t i = 0; i < cols * rows; i++) cells[i] = vga_entry(' ', color);
-        video_clear(video_color(color >> 4));   
+        if (!offscreen) video_clear(video_color(color >> 4));
         cur_x = cur_y = -1;
     } else {
         for (uint32_t i = 0; i < TEXT_COLS * TEXT_ROWS; i++) {
@@ -177,6 +190,28 @@ void clear_screen(void) {
     row = 0;
     col = 0;
     update_cursor();
+}
+
+/* Reuse the normal terminal parser, cursor and scroll logic without touching VRAM. */
+void terminal_offscreen(int enable) {
+    offscreen = enable;
+    color = VGA_LIGHT_GREY;
+    if (!enable) {
+        terminal_init();
+        return;
+    }
+    cols = TTY_COLS;
+    rows = TTY_ROWS;
+    clear_screen();
+}
+
+int terminal_snapshot(struct tty_screen *out) {
+    if (!offscreen || !dirty) return 0;
+    kmemcpy(out->cells, cells, sizeof(out->cells));
+    out->row = row;
+    out->col = col;
+    dirty = 0;
+    return 1;
 }
 
 void print_char(char c) {

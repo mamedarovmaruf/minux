@@ -2,7 +2,7 @@
 
 An educational monolithic hobby kernel for x86 (32-bit), written in C and NASM.
 
-Minux boots in QEMU or on real hardware via Multiboot, detects the screen resolution and draws its console on a linear framebuffer (1920x1080 by default), sets up its own interrupt handling, reads the PS/2 keyboard and mouse and runs a small command shell called MOS.
+Minux boots via Multiboot and starts a user-space desktop in QEMU. The desktop displays the planet wallpaper, a Bibata pointer and windows for MOS and appearance settings. The standalone MOS console remains available with `cargo run -- --mos`.
 
 ## Project structure
 
@@ -24,7 +24,8 @@ minux/
 ├── keyboard.c / keyboard.h   Set 1 keyboard decoding and character input
 ├── pointer.c / pointer.h     Framebuffer pointer overlay
 ├── assets/bibata/  Static arrow source, conversion script and license
-├── user/mos/       Boot shell, including fetch
+├── user/desktop/   Ring 3 desktop, drawing and window input
+├── user/mos/       Shared MOS shell and commands, including fetch
 ├── user/bars/      Full-screen framebuffer and keyboard demo
 ├── multiboot.h     Multiboot info and memory map structures
 ├── pmm.c / pmm.h   Physical memory manager (bitmap of 4 KB pages)
@@ -47,7 +48,7 @@ minux/
    - `pmm_init()` reads the Multiboot memory map, `paging_init()` enables paging and `kheap_init()` creates the kernel heap (see Memory management below).
    - `ps2_init()` installs a shared IRQ1/IRQ12 handler and enables mouse input if the device acknowledges initialization.
    - `sti` enables hardware interrupts.
-4. `kernel_main` spawns `mos` via `proc_spawn` and restarts it if it exits. The embedded ring 3 program starts in `user/mos/main.c` and calls `mos_run()` in `user/mos/mos.c`.
+4. With a framebuffer, `kernel_main` tries `proc_spawn("desktop")` once. The Multiboot argument `mos`, text mode, a failed launch or desktop exit selects standalone MOS. The idle loop restarts the console if it exits.
 
 Interrupt path: a hardware IRQ enters an `irqN` stub in `isr.asm`, which pushes a register frame and calls `irq_handler()`. The dispatcher calls the registered handler (for example `ps2_irq()`) and sends EOI to the PIC.
 
@@ -93,7 +94,7 @@ The `mem` command shows total and free RAM and the heap statistics.
 
 ### PS/2 keyboard and mouse
 
-Run `cargo run` with QEMU's default PS/2 devices. Move the mouse over MOS to see the static [Bibata Modern Ice left_ptr](assets/bibata/README.md) by Abdulkaiz Khatri (ful1e5). Clicks have no effect in MOS. VGA text mode keeps its hardware text cursor only.
+Run `cargo run -- --mos` with QEMU's default PS/2 devices to use the standalone console. Move the mouse over MOS to see the static [Bibata Modern Ice left_ptr](assets/bibata/README.md) by Abdulkaiz Khatri (ful1e5). Clicks have no effect in MOS. VGA text mode keeps its hardware text cursor only.
 
 `ps2.c` checks the controller's AUX bit before each read of port `0x60`. It routes keyboard bytes to the Set 1 decoder in `keyboard.c` and assembles three-byte mouse packets separately. A mouse timeout leaves the keyboard usable.
 
@@ -112,6 +113,14 @@ See `syscall.h` for the ABI and `user/lib/ulib.h` for wrappers.
 - The first successful present claims the screen until exit, kill or a user fault. The kernel then restores the console and cursor. Invalid buffers return `VIDEO_INVALID`, competing presenters get `VIDEO_BUSY`.
 - The owner polls `SYS_INPUT_EVENT(&event)` (1 for an event, 0 if empty, negative on error). `INPUT_KEY` carries a Set 1 code (bit 8 for E0) and value 1 for press or 0 for release. Overflow drops the oldest event.
 - `INPUT_REL` reports a signed delta for `REL_X` (right positive) or `REL_Y` (down positive). `INPUT_BUTTON` reports `BTN_LEFT`, `BTN_RIGHT` or `BTN_MIDDLE` with value 1 for press and 0 for release.
+
+### Desktop and MOS window
+
+Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The two launcher icons stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
+
+- `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
+- `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
+- Reboot uses `SYS_REBOOT`. `SYS_POWEROFF` requests ACPI shutdown on QEMU's default i440FX/PIIX4 machine. Unsupported hardware gets an error. The MOS `halt` command still stops the CPU.
 
 ### MOS shell
 
@@ -145,13 +154,18 @@ The kernel is built with `-nostdlib`, so there is no C library. `kstring.c` prov
 Linux or WSL2 is required. The build uses 32-bit ELF output, which is not available on macOS or native Windows without a cross-compiler.
 
 ```bash
-sudo apt install nasm gcc binutils qemu-system-x86 cargo
+sudo apt install nasm gcc binutils qemu-system-x86 cargo imagemagick fonts-dejavu-core
 ```
+
+ImageMagick (`magick` or `convert` with WebP support) scales the 1672 × 941 planet wallpaper in `assets/minuxplanet.webp` with a Lanczos filter at build time. The 1920 × 1080 crop preserves the aspect ratio and dark left edge. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
+
+The desktop draws antialiased icons, thin rounded borders, soft shadows and translucent panels without live blur. Standalone MOS keeps the original console font.
 
 ## Build and run
 
 ```bash
-cargo run                 # build and launch in QEMU
+cargo run                 # boot the desktop in QEMU
+cargo run -- --mos        # skip the desktop and start standalone MOS
 cargo run -- --no-run     # build only -> build/kernel.elf
 cargo run -- --clean      # remove build/ and rebuild everything
 cargo run -- --debug      # QEMU waits for GDB on localhost:1234
@@ -162,24 +176,34 @@ QEMU is started with `-vga std`, which provides the Bochs VBE registers used to 
 
 The build tool compiles every `.asm` and `.c` file in the project root and links them with `linker.ld`. New source files are picked up automatically. Changing a `.h` file rebuilds all `.c` files. The tool also checks that `nasm`, `gcc` or `clang`, `ld` and `qemu-system-x86_64` are installed and prints the apt command if something is missing. Set `CC=clang` to use clang, and `NO_COLOR=1` to disable coloured output.
 
-### Try it in MOS
+### QEMU/GTK pointer capture on Wayland
 
-Run `cargo run`, or start the built kernel with the existing IDE disk:
+If the host pointer hits the screen edge before the white Minux pointer reaches the top panel, try this per-launch workaround with XWayland available:
 
 ```bash
-qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=ide -vga std
+GDK_BACKEND=x11 cargo run
+```
+
+The project owner verified that this allowed the pointer to reach and click the settings gear on their Linux system. The launcher leaves the default backend unchanged.
+
+### Try it in MOS
+
+Run `cargo run -- --mos`, or start the built kernel with the existing IDE disk:
+
+```bash
+qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=ide -vga std -append mos
 ```
 
 1. Type `help`, then `fetch`. The logo comes from `gremlin.h`. Details move below it when space is tight. RAM is used/total from the page allocator. CPU brand comes from guest CPUID and disk size from `SYS_DISK_SECTORS` (ATA, 512-byte sectors, zero if absent).
 2. Type `bars`. Press a key to rotate the colours, then Esc to return. The demo reserves up to 1920 × 1080 pixels in its user image.
 3. Type `echo ok` to check shell input. To test VGA text fallback, boot with `-vga cirrus` instead of `-vga std`.
 
-### Mouse checks in QEMU 10.0.13
+### Desktop checks in QEMU 10.0.13
 
-- With `-vga std` at 1920 × 1080, moved the pointer to all four corners and over text. Compared screenshots after returning it to the same position, including after scrolling with repeated `help` commands.
-- Typed `fetch` while moving the mouse. Checked that clicks left MOS unchanged, `bars` hid the pointer, A rotated the colours, Esc restored the pointer and `echo ok` printed `ok`.
-- With `-vga cirrus`, checked text-only MOS, `fetch`, the graphics-unavailable message and `echo ok`.
-- Separate QEMU test builds verified relative deltas and press/release events for all three buttons, and simulated a missing mouse by suppressing AUX commands at the port I/O boundary. MOS booted without a pointer and accepted `echo ok` after the timeout.
+- Clean build and headless QEMU launches through `cargo run` and `cargo run -- --mos`. Compared unobstructed areas of the 1920 × 1080 desktop with the filtered wallpaper. Mouse tests used injected QEMU input. Physical pointer capture was not tested here.
+- Moved the Bibata pointer, opened MOS from the desktop and ran `help`, `fetch` and `echo ok`. Verified the accent change, task switching, keyboard focus and task removal on close.
+- In separate runs, confirmed reboot (QMP `guest-reset` followed by a fresh desktop) and shutdown (QMP `guest-shutdown`, QEMU exit code 0).
+- Booted with `-vga cirrus` for pure VGA text and separately with `-m 16` for insufficient desktop memory. Both automatically started MOS and accepted `echo ok`.
 
 ## Debugging
 

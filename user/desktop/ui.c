@@ -1,0 +1,241 @@
+#include "ui.h"
+#include "ulib.h"
+#include "kstring.h"
+#include "bibata.h"
+#include "font8x16.h"
+
+#define WALL_W 1920
+#define WALL_H 1080
+#define LABEL_W 320
+#define LABEL_H 32
+
+extern const uint8_t _binary_planet_rgb_start[], _binary_planet_rgb_end[];
+extern const uint8_t _binary_labels_gray_start[], _binary_labels_gray_end[];
+extern const uint8_t _binary_mono_gray_start[], _binary_mono_gray_end[];
+static uint32_t wall[MAX_PIXELS], frame[MAX_PIXELS];
+static int lengths[LABEL_COUNT];
+int width, height;
+uint32_t accent = 0x65baff;
+
+static uint32_t mix(uint32_t bg, uint32_t fg, unsigned alpha) {
+    unsigned a = alpha + (alpha >> 7), b = 256 - a;
+    unsigned rb = ((bg & 0xff00ff) * b + (fg & 0xff00ff) * a) >> 8;
+    unsigned g = ((bg & 0xff00) * b + (fg & 0xff00) * a) >> 8;
+    return (rb & 0xff00ff) | (g & 0xff00);
+}
+
+static void pixel(int x, int y, uint32_t color, unsigned alpha) {
+    if ((unsigned)x >= (unsigned)width || (unsigned)y >= (unsigned)height) return;
+    uint32_t *p = &frame[y * width + x];
+    *p = mix(*p, color, alpha);
+}
+
+static uint32_t rgb(const uint8_t *p) {
+    return (p[0] << 16) | (p[1] << 8) | p[2];
+}
+
+int ui_init(void) {
+    struct video_mode mode;
+    if (sys_video_mode(&mode) || mode.width < 800 || mode.height < 600 ||
+        mode.width > MAX_PIXELS / mode.height) return 0;
+    width = mode.width;
+    height = mode.height;
+    if ((uintptr_t)_binary_planet_rgb_end - (uintptr_t)_binary_planet_rgb_start != WALL_W * WALL_H * 3 ||
+        (uintptr_t)_binary_mono_gray_end - (uintptr_t)_binary_mono_gray_start != 96 * 8 * 16 ||
+        (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LABEL_COUNT * LABEL_W * LABEL_H)
+        return 0;
+
+    /* Cover with a single scale. Keep the left edge and center vertically. */
+    unsigned scale = width * WALL_H >= height * WALL_W
+                   ? (WALL_W << 16) / width : (WALL_H << 16) / height;
+    unsigned top = ((WALL_H << 16) - height * scale) / 2;
+    for (int y = 0; y < height; y++) {
+        unsigned sy = top + y * scale;
+        unsigned row = (sy >> 16) * WALL_W;
+        for (int x = 0; x < width; x++) {
+            unsigned sx = x * scale;
+            const uint8_t *p = _binary_planet_rgb_start + 3 * (row + (sx >> 16));
+            uint32_t color = rgb(p);
+            if (scale != 65536) {
+                /* Bilinear sampling for modes other than the built-in 1080p size. */
+                unsigned fx = (sx >> 8) & 255, fy = (sy >> 8) & 255;
+                unsigned step = (sx >> 16) < WALL_W-1 ? 3 : 0;
+                const uint8_t *q = (sy >> 16) < WALL_H-1 ? p + 3*WALL_W : p;
+                color = mix(mix(color, rgb(p+step), fx), mix(rgb(q), rgb(q+step), fx), fy);
+            }
+            wall[y * width + x] = color;
+        }
+    }
+    for (int i = 0; i < LABEL_COUNT; i++) {
+        const uint8_t *p = _binary_labels_gray_start + i * LABEL_W * LABEL_H;
+        for (int x = 0; x < LABEL_W; x++)
+            for (int y = 0; y < LABEL_H; y++)
+                if (p[y * LABEL_W + x]) lengths[i] = x + 1;
+    }
+    return 1;
+}
+
+void background(void) {
+    kmemcpy(frame, wall, width * height * 4);
+}
+
+int present(int x, int y) {
+    /* Bibata Modern Ice, composited last and clipped by pixel(). */
+    for (int j = 0; j < POINTER_SIZE; j++)
+        for (int i = 0; i < POINTER_SIZE; i++) {
+            uint16_t p = pointer_pixels[j][i];
+            if (p) pixel(x + i - POINTER_HOT_X, y + j - POINTER_HOT_Y,
+                         (p & 255) * 0x010101, p >> 8);
+        }
+    return sys_video_present(frame, width * height * 4);
+}
+
+/* Sample only curved corners at 4x4 subpixels. Flat spans stay inexpensive. */
+void tint(Rect r, int radius, uint32_t color, unsigned opacity) {
+    for (int y = 0; y < r.h; y++) {
+        int py = r.y + y;
+        if ((unsigned)py >= (unsigned)height) continue;
+        int dy = radius - (y < r.h/2 ? y : r.h-1-y);
+        int start = dy > 0 ? radius : 0;
+        for (int x = 0; x < start; x++) {
+            int dx = radius - x, count = 0;
+            for (int i = 1; i < 8; i += 2)
+                for (int j = 1; j < 8; j += 2) {
+                    int u = 8*dx-i, v = 8*dy-j;
+                    count += u*u + v*v <= 64*radius*radius;
+                }
+            pixel(r.x+x, py, color, opacity*count/16);
+            pixel(r.x+r.w-1-x, py, color, opacity*count/16);
+        }
+        int from = r.x + start, to = r.x + r.w - start;
+        if (from < 0) from = 0;
+        if (to > width) to = width;
+        uint32_t *row = frame + py*width;
+        if (opacity == 255) {
+            for (int x = from; x < to; x++) row[x] = color;
+        } else {
+            for (int x = from; x < to; x++) row[x] = mix(row[x],color,opacity);
+        }
+    }
+}
+
+void box(Rect r, int radius, uint32_t color) {
+    tint(r,radius,color,255);
+}
+
+/* Soft edge falloff from a rounded silhouette shifted six pixels down. */
+void shadow(Rect r, int radius) {
+    for (int y = -14; y < r.h+26; y++) {
+        int dy = y < r.h/2+6 ? radius+6-y : y-r.h+radius-5;
+        if (dy < 0) dy = 0;
+        for (int x = -20; x < r.w/2; x++) {
+            int dx = x < radius ? radius-x : 0;
+            /* Skip only pixels covered by the opaque interior of a window. */
+            if (r.h > 100 && dx == 0 && y >= radius && y < r.h-radius) break;
+            int d = dx*dx + dy*dy - radius*radius;
+            if (d >= 900) continue;
+            int strength = d < 0 ? 900 : 900-d;
+            unsigned a = strength*strength/5700;
+            pixel(r.x+x,r.y+y,0x01050e,a);
+            pixel(r.x+r.w-1-x,r.y+y,0x01050e,a);
+        }
+    }
+}
+
+void disk(int x, int y, int r, uint32_t c) {
+    for (int j = -r; j <= r; j++)
+        for (int i = -r; i <= r; i++) {
+            int d = r*r - i*i - j*j;
+            if (d <= -r) continue;
+            pixel(x+i,y+j,c,d >= r ? 255 : (d+r)*255/(2*r));
+        }
+}
+
+/* Round-ended strokes, with squared distances in eighths of a pixel. */
+void stroke(int x, int y, int dx, int dy, int weight, uint32_t c) {
+    int len = dx*dx + dy*dy;
+    if (!len) return;
+    for (int j = (dy < 0 ? dy : 0)-weight; j <= (dy > 0 ? dy : 0)+weight; j++)
+        for (int i = (dx < 0 ? dx : 0)-weight; i <= (dx > 0 ? dx : 0)+weight; i++) {
+            int count = 0;
+            for (int a = -3; a <= 3; a += 2)
+                for (int b = -3; b <= 3; b += 2) {
+                    int u = 8*i+a, v = 8*j+b;
+                    int dot = u*dx + v*dy;
+                    if (dot >= 8*len) { u -= 8*dx; v -= 8*dy; }
+                    int d = u*u + v*v;
+                    if (dot > 0 && dot < 8*len) d -= dot*dot/len;
+                    count += d <= 64*weight*weight;
+                }
+            if (count) pixel(x+i,y+j,c,255*count/16);
+        }
+}
+
+void label(enum label id, int x, int cy, uint32_t c) {
+    const uint8_t *p = _binary_labels_gray_start + id * LABEL_W * LABEL_H;
+    for (int j = 0; j < LABEL_H; j++)
+        for (int i = 0; i < lengths[id]; i++) {
+            unsigned a = p[j * LABEL_W + i];
+            if (a) pixel(x + i, cy + j - LABEL_H/2, c, a);
+        }
+}
+
+void centered(enum label id, Rect r, uint32_t c) {
+    label(id, r.x + (r.w - lengths[id])/2, r.y + r.h/2, c);
+}
+
+void terminal_icon(int x, int y, int size) {
+    int r = size/2, d = size/8;
+    if (size >= 42) shadow((Rect){x-r,y-r,size,size},size/4);
+    box((Rect){x-r,y-r,size,size}, size/4, mix(accent,WHITE,36));
+    box((Rect){x-r+2,y-r+2,size-4,size-4}, size/4-1, mix(0x0b162a,accent,44));
+    stroke(x-d*2,y-d,d,d,size/22+1, WHITE);
+    stroke(x-d,y,-d,d,size/22+1, WHITE);
+    stroke(x,y+d,d*2,0,size/22+1, accent);
+}
+
+void gear(int x, int y, uint32_t c, uint32_t bg) {
+    for (int i = -1; i <= 1; i++)
+        for (int j = -1; j <= 1; j++) {
+            int d = i && j ? 7 : 10;
+            disk(x + i*d, y + j*d, 2, c);
+        }
+    disk(x,y,9,c);
+    disk(x,y,6,bg);
+    disk(x,y,3,c);
+}
+
+void power_icon(int x, int y, uint32_t c, uint32_t bg) {
+    disk(x,y+1,10,c);
+    disk(x,y+1,8,bg);
+    box((Rect){x-4,y-10,9,10},0,bg);
+    stroke(x,y-11,0,11,1,c);
+}
+
+void console(Rect r, const struct tty_screen *s, int focus) {
+    static const uint32_t colors[] = {
+        INK,0x457acf,0x42ae84,0x359eac,0xe76576,0xb078de,0xd18d59,0xd5deec,
+        0x657593,0x81b3ff,0x70e2ae,0x72dded,0xff8595,0xd7a4ff,0xffdb82,WHITE
+    };
+    for (unsigned y = 0; y < TTY_ROWS; y++)
+        for (unsigned x = 0; x < TTY_COLS; x++) {
+            uint16_t entry = s->cells[y][x];
+            int px = r.x + 16 + x*8, py = r.y + 52 + y*16;
+            if (entry >> 12) box((Rect){px,py,8,16},0,colors[entry >> 12]);
+            unsigned ch = entry & 255;
+            if (ch > 32 && ch < 127) {
+                const uint8_t *mask = _binary_mono_gray_start + (ch-32)*128;
+                for (int j = 0; j < 16; j++)
+                    for (int i = 0; i < 8; i++)
+                        if (mask[j*8+i]) pixel(px+i,py+j,colors[(entry>>8)&15],mask[j*8+i]);
+            } else if (ch >= 127 || (ch && ch < 32)) {
+                const uint8_t *glyph = font8x16[ch];
+                for (int j = 0; j < 16; j++) {
+                    if (!glyph[j]) continue;
+                    for (int i = 0; i < 8; i++)
+                        if (glyph[j] & (128 >> i)) pixel(px+i,py+j,colors[(entry>>8)&15],255);
+                }
+            }
+            if (focus && x == s->col && y == s->row) box((Rect){px,py+14,8,2},0,accent);
+        }
+}
