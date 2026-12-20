@@ -6,18 +6,27 @@
 
 /* assets/desktop-labels.txt */
 enum label {
-    MINUX, DESKTOP, MOS, SETTINGS, ACCENT, DESCRIPTION, RESTART, POWEROFF,
+    MINUX, DESKTOP, MOS, SETTINGS, ACCENT, APPEARANCE, RESTART, POWEROFF,
     ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
-    WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LABEL_COUNT
+    WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LIGHT, DARK, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
 typedef struct rect Rect;
 
-#define WHITE 0xf3f7ff
-#define MUTED 0xa2b1ca
-#define PANEL 0x141d2e
-#define INK 0x090f1b
+struct palette {
+    uint32_t text, muted, panel, surface, edge, hover, danger;
+};
+extern const struct palette *theme;
+extern int light, theme_failed;
+void choose_theme(int next);
+#define TEXT (theme->text)
+#define MUTED (theme->muted)
+#define PANEL (theme->panel)
+#define INK (theme->surface)
+#define EDGE (theme->edge)
+#define HOVER (theme->hover)
+#define DANGER (theme->danger)
 #define MAX_PIXELS (1920 * 1080)
 
 extern int width, height;

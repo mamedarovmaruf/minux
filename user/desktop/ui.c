@@ -31,6 +31,27 @@ static int lengths[LABEL_COUNT];
 int width, height;
 uint32_t accent = 0x65baff;
 
+static const struct palette themes[] = {
+    {0xf3f3f4,0xc0c0c4,0x353538,0x28282b,0x565659,0x4c4c51,0xffa5aa},
+    {0x27272a,0x59595d,0xf2f1ed,0xfffefa,0xc4c3bf,0xe0dfdb,0xaa2738}
+};
+const struct palette *theme = themes;
+int light, theme_failed;
+#define THEME_FILE "MINUX.THM"
+
+void choose_theme(int next) {
+    if (next == light && !theme_failed) return;
+    if (next != light) {
+        light = next;
+        theme = &themes[light];
+        damage((Rect){0,0,width,height});
+    }
+    char value = '0'+next, old[2];
+    int n = fat_read(THEME_FILE,0,old,sizeof(old));
+    theme_failed = !(n == FAT_ERR_NOTFOUND || (n == 1 && (old[0]=='0' || old[0]=='1'))) ||
+                   fat_write(THEME_FILE,&value,1) != FAT_OK;
+}
+
 static uint32_t mix(uint32_t bg, uint32_t fg, unsigned alpha) {
     unsigned a = alpha + (alpha >> 7), b = 256 - a;
     unsigned rb = ((bg & 0xff00ff) * b + (fg & 0xff00ff) * a) >> 8;
@@ -137,6 +158,9 @@ int ui_init(void) {
         (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LABEL_COUNT * LABEL_W * LABEL_H)
         return 0;
 
+    char saved[2];
+    light = fat_read(THEME_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
+    theme = &themes[light];
     int index = 0;
     read_choice(&index);
     if (!load_wall(index)) return 0;
@@ -291,9 +315,9 @@ void shadow(Rect r, int radius) {
             int d = dx*dx + dy*dy - radius*radius;
             if (d >= 900) continue;
             int strength = d < 0 ? 900 : 900-d;
-            unsigned a = strength*strength/5700;
-            pixel(r.x+x,r.y+y,0x01050e,a);
-            pixel(r.x+r.w-1-x,r.y+y,0x01050e,a);
+            unsigned a = strength*strength/24000;
+            pixel(r.x+x,r.y+y,0x101010,a);
+            pixel(r.x+r.w-1-x,r.y+y,0x101010,a);
         }
     }
 }
@@ -384,10 +408,15 @@ Rect cell(Rect r, int x, int y) {
 }
 
 void console(Rect r, const struct tty_screen *s, int focus) {
-    static const uint32_t colors[] = {
-        INK,0x457acf,0x42ae84,0x359eac,0xe76576,0xb078de,0xd18d59,0xd5deec,
-        0x657593,0x81b3ff,0x70e2ae,0x72dded,0xff8595,0xd7a4ff,0xffdb82,WHITE
+    static const uint32_t dark_colors[] = {
+        0x28282b,0x457acf,0x42ae84,0x359eac,0xe76576,0xb078de,0xd18d59,0xd5deec,
+        0x657593,0x81b3ff,0x70e2ae,0x72dded,0xff8595,0xd7a4ff,0xffdb82,0xf3f3f4
     };
+    static const uint32_t light_colors[] = {
+        0xfffefa,0x284c85,0x20653d,0x165868,0x932636,0x693c86,0x84470f,0x323236,
+        0x58585c,0x275aa7,0x177041,0x006377,0xa42939,0x713991,0x865612,0x202024
+    };
+    const uint32_t *colors = light ? light_colors : dark_colors;
     for (unsigned y = 0; y < TTY_ROWS; y++)
         for (unsigned x = 0; x < TTY_COLS; x++) {
             uint16_t entry = s->cells[y][x];
@@ -395,18 +424,20 @@ void console(Rect r, const struct tty_screen *s, int focus) {
             if (!intersects(c)) continue;
             int k = c.w/8;
             if (entry >> 12) box(c,0,colors[entry >> 12]);
+            uint32_t fg = colors[(entry>>8)&15];
+            if (light && (entry >> 12)) fg = (entry >> 12) == 7 ? TEXT : 0xffffff;
             unsigned ch = entry & 255;
             if (ch > 32 && ch < 127) {
                 const uint8_t *mask = _binary_mono_gray_start + (ch-32)*128;
                 for (int j = 0; j < 16; j++)
                     for (int i = 0; i < 8; i++)
-                        if (mask[j*8+i]) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,colors[(entry>>8)&15],mask[j*8+i]);
+                        if (mask[j*8+i]) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,fg,mask[j*8+i]);
             } else if (ch >= 127 || (ch && ch < 32)) {
                 const uint8_t *glyph = font8x16[ch];
                 for (int j = 0; j < 16; j++) {
                     if (!glyph[j]) continue;
                     for (int i = 0; i < 8; i++)
-                        if (glyph[j] & (128 >> i)) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,colors[(entry>>8)&15],255);
+                        if (glyph[j] & (128 >> i)) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,fg,255);
                 }
             }
             if (focus && x == s->col && y == s->row) box((Rect){c.x,c.y+14*k,c.w,2*k},0,accent);

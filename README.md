@@ -171,6 +171,8 @@ On Fedora, install both desktop fonts before building:
 sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts
 ```
 
+In **Настройки → Оформление**, choose Светлая or Тёмная (default). The desktop saves the theme in `MINUX.THM` separately from the wallpaper.
+
 Choose **Настройки → Обои** to switch between Gremlin (default), Planet, Neon Horizon and Above the Clouds. The choice is saved in `MINUX.WAL` on the guest FAT disk. If the disk is unavailable or the filename is occupied by unrelated data, the wallpaper still changes for this session and the panel shows “Выбор не сохранён”.
 
 ImageMagick (`magick` or `convert` with WebP support) prepares centered aspect-preserving 1920 × 1080 wallpapers and 160 × 90 previews with Lanczos filtering. The desktop embeds losslessly packed RGB runs and deltas. Only the chosen image is expanded, using the existing frame as temporary storage before a full repaint. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
