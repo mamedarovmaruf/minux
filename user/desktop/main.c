@@ -77,12 +77,17 @@ static Rect task(enum window id) {
 
 static Rect palette(void) {
     Rect r = windows[PREFS];
-    return R(r.x+(r.w-376)/2,r.y+(r.h-218)/2,376,218);
+    return R(r.x+(r.w-376)/2,r.y+(r.h-450)/2,376,450);
+}
+
+static Rect preview(int i) {
+    Rect r = palette();
+    return R(r.x+16+184*(i%2),r.y+208+118*(i/2),160,90);
 }
 
 static Rect swatch(int i) {
     Rect r = palette();
-    return R(r.x+28+68*i,r.y+136,49,49);
+    return R(r.x+28+68*i,r.y+118,49,49);
 }
 
 enum control { CLOSE, MAXIMIZE, MINIMIZE };
@@ -145,6 +150,14 @@ static void draw_window(enum window id) {
             stroke(x-7,y,5,5,1,INK);
             stroke(x-2,y+5,10,-10,1,INK);
         }
+    }
+    label(WALLPAPERS,r.x+16,r.y+187,WHITE);
+    if (save_failed) label(UNSAVED,r.x+128,r.y+187,0xff9cae);
+    for (int i = 0; i < 4; i++) {
+        Rect t = preview(i);
+        box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : 0x344055);
+        thumbnail(t,i);
+        centered(GREMLIN+i,R(t.x-10,t.y+t.h+2,180,24),i == wallpaper ? accent : WHITE);
     }
 }
 
@@ -275,6 +288,11 @@ static void click(void) {
             grab_x = mx-r.x;
             grab_y = my-r.y;
         } else if (id == PREFS) {
+            for (int i = 0; i < 4; i++) if (inside(preview(i))) {
+                int retry = save_failed;
+                choose_wallpaper(i);
+                if (retry && !save_failed) damage(palette());
+            }
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
     } else if (inside(ICON)) activate(SHELL);
@@ -375,9 +393,12 @@ static void invalidate(struct state *old) {
             damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
             damage(R(b.x,b.y+b.h-16,b.w,16));
             if (i == SHELL) damage(cell(b,screen.col,screen.row));
-            if (i == PREFS && style)
+            if (i == PREFS && style) {
+                Rect t = preview(wallpaper);
+                damage(R(t.x-10,t.y-3,180,120));
                 for (int j = 0; j < 5; j++)
                     if (accents[j] == old->accent || accents[j] == accent) damage(swatch(j));
+            }
         }
     }
 }
@@ -415,7 +436,7 @@ int main(void) {
     my = height/2;
     int w = TTY_COLS*8+32, h = TTY_ROWS*16+66;
     windows[SHELL] = R((width-w)/2,clamp((height-h)/2-20,48,dock().y-h),w,h);
-    windows[PREFS] = R((width-376)/2,(height-218)/2,376,218);
+    windows[PREFS] = R((width-376)/2,clamp((height-450)/2,48,dock().y-450),376,450);
     if (present(mx,my) < 0) return 1;
     for (;;) {
         struct state old = snapshot();

@@ -7,7 +7,8 @@
 /* assets/desktop-labels.txt */
 enum label {
     MINUX, DESKTOP, MOS, SETTINGS, ACCENT, DESCRIPTION, RESTART, POWEROFF,
-    ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO, LABEL_COUNT
+    ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
+    WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -23,6 +24,9 @@ extern int width, height;
 extern uint32_t accent;
 
 int ui_init(void);
+extern int wallpaper, save_failed;
+void choose_wallpaper(int index);
+void thumbnail(Rect r, int index);
 void damage(Rect r);
 void damage_panel(Rect r);
 void compose(void);

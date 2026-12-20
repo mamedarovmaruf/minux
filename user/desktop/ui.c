@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "fat.h"
 #include "ulib.h"
 #include "kstring.h"
 #include "bibata.h"
@@ -9,7 +10,19 @@
 #define LABEL_W 320
 #define LABEL_H 32
 
-extern const uint8_t _binary_planet_rgb_start[], _binary_planet_rgb_end[];
+extern const uint8_t _binary_thumbs_rgb_start[], _binary_thumbs_rgb_end[];
+extern const uint8_t _binary_wall0_bin_start[], _binary_wall0_bin_end[];
+extern const uint8_t _binary_wall1_bin_start[], _binary_wall1_bin_end[];
+extern const uint8_t _binary_wall2_bin_start[], _binary_wall2_bin_end[];
+extern const uint8_t _binary_wall3_bin_start[], _binary_wall3_bin_end[];
+static const struct { const uint8_t *start, *end; } images[] = {
+    {_binary_wall0_bin_start, _binary_wall0_bin_end},
+    {_binary_wall1_bin_start, _binary_wall1_bin_end},
+    {_binary_wall2_bin_start, _binary_wall2_bin_end},
+    {_binary_wall3_bin_start, _binary_wall3_bin_end}
+};
+int wallpaper, save_failed;
+#define PREF_FILE "MINUX.WAL"
 extern const uint8_t _binary_labels_gray_start[], _binary_labels_gray_end[];
 extern const uint8_t _binary_mono_gray_start[], _binary_mono_gray_end[];
 static uint32_t wall[MAX_PIXELS], frame[MAX_PIXELS];
@@ -35,18 +48,31 @@ static uint32_t rgb(const uint8_t *p) {
     return (p[0] << 16) | (p[1] << 8) | p[2];
 }
 
-int ui_init(void) {
-    struct video_mode mode;
-    if (sys_video_mode(&mode) || mode.width < 800 || mode.height < 600 ||
-        mode.width > MAX_PIXELS / mode.height) return 0;
-    width = mode.width;
-    height = mode.height;
-    if ((uintptr_t)_binary_planet_rgb_end - (uintptr_t)_binary_planet_rgb_start != WALL_W * WALL_H * 3 ||
-        (uintptr_t)_binary_mono_gray_end - (uintptr_t)_binary_mono_gray_start != 96 * 8 * 16 ||
-        (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LABEL_COUNT * LABEL_W * LABEL_H)
-        return 0;
-
-    /* Cover with a single scale. Keep the left edge and center vertically. */
+/* The next full composition replaces frame, so it can hold the decoded
+   RGB temporarily. No other full-size image buffer is allocated. */
+static int load_wall(int index) {
+    if ((unsigned)index >= 4) return 0;
+    const uint8_t *src = images[index].start, *end = images[index].end;
+    uint8_t *pixels = (uint8_t *)frame, px[3] = {0};
+    unsigned n = 0;
+    while (src < end) {
+        unsigned op = *src++, run = 1;
+        if (op >= 128) run = op - 127;
+        else if (op == 127) {
+            if (end-src < 3) return 0;
+            for (int j = 0; j < 3; j++) px[j] = *src++;
+        } else {
+            if (op >= 125) return 0;
+            for (int j = 2; j >= 0; j--, op /= 5) px[j] += (int)(op % 5) - 2;
+        }
+        if (run > WALL_W*WALL_H-n) return 0;
+        while (run--) {
+            for (int j = 0; j < 3; j++) pixels[3*n+j] = px[j];
+            n++;
+        }
+    }
+    if (n != WALL_W*WALL_H) return 0;
+    /* Cover with a single scale. Center the crop. */
     unsigned scale = width * WALL_H >= height * WALL_W
                    ? (WALL_W << 16) / width : (WALL_H << 16) / height;
     unsigned top = ((WALL_H << 16) - height * scale) / 2;
@@ -54,8 +80,8 @@ int ui_init(void) {
         unsigned sy = top + y * scale;
         unsigned row = (sy >> 16) * WALL_W;
         for (int x = 0; x < width; x++) {
-            unsigned sx = x * scale;
-            const uint8_t *p = _binary_planet_rgb_start + 3 * (row + (sx >> 16));
+            unsigned sx = x * scale + (WALL_W * 65536u - width * scale) / 2;
+            const uint8_t *p = pixels + 3 * (row + (sx >> 16));
             uint32_t color = rgb(p);
             if (scale != 65536) {
                 /* Bilinear sampling for modes other than the built-in 1080p size. */
@@ -67,6 +93,53 @@ int ui_init(void) {
             wall[y * width + x] = color;
         }
     }
+    wallpaper = index;
+    return 1;
+}
+
+/* Only replace our one-byte setting, never an unrelated user file. */
+static int read_choice(int *index) {
+    char value[2];
+    int n = fat_read(PREF_FILE, 0, value, sizeof(value));
+    if (n == FAT_ERR_NOTFOUND) return 1;
+    if (n != 1 || value[0] < '0' || value[0] > '3') return 0;
+    *index = value[0] - '0';
+    return 1;
+}
+
+void choose_wallpaper(int index) {
+    if (index == wallpaper && !save_failed) return;
+    if (index != wallpaper) {
+        damage((Rect){0,0,width,height});
+        if (!load_wall(index)) return;
+    }
+    char value = '0' + index;
+    int previous;
+    save_failed = !read_choice(&previous) || fat_write(PREF_FILE, &value, 1) != FAT_OK;
+}
+
+void thumbnail(Rect r, int index) {
+    if (!intersects(r)) return;
+    const uint8_t *p = _binary_thumbs_rgb_start + index*160*90*3;
+    for (int y = 0; y < 90; y++)
+        for (int x = 0; x < 160; x++, p += 3)
+            pixel(r.x+x,r.y+y,rgb(p),255);
+}
+
+int ui_init(void) {
+    struct video_mode mode;
+    if (sys_video_mode(&mode) || mode.width < 800 || mode.height < 600 ||
+        mode.width > MAX_PIXELS / mode.height) return 0;
+    width = mode.width;
+    height = mode.height;
+    if ((uintptr_t)_binary_thumbs_rgb_end - (uintptr_t)_binary_thumbs_rgb_start != 4 * 160 * 90 * 3 ||
+        (uintptr_t)_binary_mono_gray_end - (uintptr_t)_binary_mono_gray_start != 96 * 8 * 16 ||
+        (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LABEL_COUNT * LABEL_W * LABEL_H)
+        return 0;
+
+    int index = 0;
+    read_choice(&index);
+    if (!load_wall(index)) return 0;
     for (int i = 0; i < LABEL_COUNT; i++) {
         const uint8_t *p = _binary_labels_gray_start + i * LABEL_W * LABEL_H;
         for (int x = 0; x < LABEL_W; x++)

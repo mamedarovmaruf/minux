@@ -254,12 +254,41 @@ fn user_program_names() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-// Only desktop.elf links the decoded RGB wallpaper and UI label masks.
+// Lossless RGB runs and small component deltas. Only the selected image
+// is expanded by the desktop, using its frame buffer as scratch space.
+fn pack_wall(rgb: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut prev = [0u8; 3];
+    let mut run = 0u8;
+    for px in rgb.chunks_exact(3) {
+        if px == prev && run < 128 {
+            run += 1;
+            continue;
+        }
+        if run != 0 {
+            out.push(127 + run);
+            run = 0;
+        }
+        let delta = |i: usize| px[i].wrapping_sub(prev[i]).wrapping_add(2);
+        if (0..3).all(|i| delta(i) < 5) {
+            out.push(25 * delta(0) + 5 * delta(1) + delta(2));
+        } else {
+            out.push(127);
+            out.extend_from_slice(px);
+        }
+        prev.copy_from_slice(px);
+    }
+    if run != 0 { out.push(127 + run); }
+    out
+}
+
 fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, String> {
     let object = out.join("desktop_assets.o");
-    let image = "assets/minuxplanet.webp";
+    let images = ["assets/gremlin.webp", "assets/minuxplanet.webp", "assets/neon.webp", "assets/clouds.webp"];
     let labels = "assets/desktop-labels.txt";
-    if is_stale(&object, &[image.into(), "assets/mos.webp".into(), labels.into(), "src/main.rs".into()]) {
+    let mut deps = vec!["assets/mos.webp".into(), labels.into(), "src/main.rs".into()];
+    deps.extend(images.map(PathBuf::from));
+    if is_stale(&object, &deps) {
         let tool = find_first(&["magick".into(), "convert".into()])
             .ok_or("Install ImageMagick with WebP support and fonts-dejavu-core")?;
         // ImageMagick may warn about a missing font and still exit successfully.
@@ -272,10 +301,27 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                 return Err(format!("ImageMagick cannot find {font}. {hint}"));
             }
         }
-        let mut cmd = Command::new(&tool);
-        cmd.args([image, "-filter", "Lanczos", "-resize", "1920x1080^",
-                  "-gravity", "West", "-extent", "1920x1080", "-depth", "8"]).arg(format!("rgb:{}/planet.rgb", out.display()));
-        run_step(log, cmd)?;
+        let mut thumbs = Vec::new();
+        for (i, image) in images.iter().enumerate() {
+            for size in ["1920x1080", "160x90"] {
+                let mut cmd = Command::new(&tool);
+                cmd.arg(image).args(["-filter", "Lanczos", "-resize", &format!("{size}^"),
+                    "-gravity", "Center", "-extent", size, "-depth", "8", "rgb:-"]);
+                let data = cmd.output().map_err(|e| e.to_string())?;
+                let full = size == "1920x1080";
+                let pixels = if full { 1920*1080 } else { 160*90 };
+                if !data.status.success() || data.stdout.len() != pixels*3 {
+                    return Err(format!("Cannot render {image} at {size}"));
+                }
+                if full {
+                    fs::write(out.join(format!("wall{i}.bin")), pack_wall(&data.stdout))
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    thumbs.extend(data.stdout);
+                }
+            }
+        }
+        fs::write(out.join("thumbs.rgb"), thumbs).map_err(|e| e.to_string())?;
 
         // Strip the transparent margin before scaling the same artwork for each surface.
         for size in [24, 42, 66] {
@@ -320,7 +366,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
 
         let mut ld = Command::new(&tc.ld);
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
-                                  "-o", "desktop_assets.o", "planet.rgb", "labels.gray", "mono.gray",
+                                  "-o", "desktop_assets.o", "wall0.bin", "wall1.bin", "wall2.bin",
+                                  "wall3.bin", "thumbs.rgb", "labels.gray", "mono.gray",
                                   "mos24.rgba", "mos42.rgba", "mos66.rgba"]);
         run_step(log, ld)?;
     }
