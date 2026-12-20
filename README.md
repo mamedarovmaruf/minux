@@ -120,9 +120,11 @@ The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the 
 
 ### Desktop and MOS window
 
-Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The two launcher icons stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
+Click MOS on the left or in the bottom dock. Drag a title bar to move a window. MOS, Settings and Files stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
 
 Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
+
+Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings or return to Files. There is no graphical text editor yet.
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
