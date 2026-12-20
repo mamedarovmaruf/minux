@@ -7,7 +7,8 @@
 /* assets/desktop-labels.txt */
 enum label {
     MINUX, DESKTOP, MOS, SETTINGS, ACCENT, DESCRIPTION, RESTART, POWEROFF,
-    ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, LABEL_COUNT
+    ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
+    WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -23,7 +24,13 @@ extern int width, height;
 extern uint32_t accent;
 
 int ui_init(void);
-void background(void);
+extern int wallpaper, save_failed;
+void choose_wallpaper(int index);
+void thumbnail(Rect r, int index);
+void damage(Rect r);
+void damage_panel(Rect r);
+void compose(void);
+int intersects(Rect r);
 int present(int x, int y);
 void tint(Rect r, int radius, uint32_t color, unsigned opacity);
 void shadow(Rect r, int radius);
@@ -35,6 +42,7 @@ void centered(enum label id, Rect r, uint32_t color);
 void terminal_icon(int x, int y, int size);
 void gear(int x, int y, uint32_t color, uint32_t bg);
 void power_icon(int x, int y, uint32_t color, uint32_t bg);
+Rect cell(Rect r, int x, int y);
 void console(Rect r, const struct tty_screen *s, int focus);
 
 #endif

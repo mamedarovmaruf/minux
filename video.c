@@ -127,16 +127,21 @@ static uint32_t pack_rgb(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void video_present(const uint32_t *pixels) {
+    video_present_rect(pixels, 0, 0, vi.width, vi.height);
+}
+
+void video_present_rect(const uint32_t *pixels, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    pixels += y * vi.width + x;
     int native = vi.bytes == 4 && vi.red_pos == 16 && vi.green_pos == 8 &&
                  vi.blue_pos == 0 && vi.red_size == 8 && vi.green_size == 8 && vi.blue_size == 8;
-    for (uint32_t y = 0; y < vi.height; y++, pixels += vi.width) {
-        uint8_t *dst = row_ptr(y);
+    for (uint32_t row = 0; row < h; row++, pixels += vi.width) {
+        uint8_t *dst = row_ptr(y + row) + x * vi.bytes;
         if (native) {
-            video_copy(dst, pixels, vi.width * 4);
+            video_copy(dst, pixels, w * 4);
             continue;
         }
-        for (uint32_t x = 0; x < vi.width; x++, dst += vi.bytes) {
-            uint32_t rgb = pixels[x];
+        for (uint32_t col = 0; col < w; col++, dst += vi.bytes) {
+            uint32_t rgb = pixels[col];
             uint32_t px = pack_rgb(rgb >> 16, rgb >> 8, rgb);
             store_pixels(dst, &px, 1);
         }

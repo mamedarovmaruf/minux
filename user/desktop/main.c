@@ -5,7 +5,8 @@ enum window { NONE, SHELL, PREFS };
 enum popup { CLOSED, MENU, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS };
 static enum window focus, drag;
 static enum popup popup;
-static Rect windows[3];
+static Rect windows[3], normal[3];
+static int minimized[3], maximized[3];
 static int mx, my, grab_x, grab_y;
 static int mos_pid, settings_open;
 static struct tty_screen screen;
@@ -30,6 +31,10 @@ static int opened(enum window id) {
     return id == SHELL ? mos_pid > 0 : id == PREFS && settings_open;
 }
 
+static int visible(enum window id) {
+    return opened(id) && !minimized[id];
+}
+
 static enum window other(enum window id) {
     return id == SHELL ? PREFS : SHELL;
 }
@@ -44,6 +49,7 @@ static void activate(enum window id) {
         sys_tty_read(&screen);
     }
     if (id == PREFS) settings_open = 1;
+    minimized[id] = 0;
     focus = id;
 }
 
@@ -52,7 +58,9 @@ static void close_window(enum window id) {
         if (mos_pid > 0) sys_kill(mos_pid);
         mos_pid = 0;
     } else settings_open = 0;
-    if (focus == id) focus = opened(other(id)) ? other(id) : NONE;
+    if (maximized[id]) windows[id] = normal[id];
+    maximized[id] = minimized[id] = 0;
+    if (focus == id) focus = visible(other(id)) ? other(id) : NONE;
     drag = NONE;
 }
 
@@ -67,13 +75,25 @@ static Rect task(enum window id) {
     return R(d.x+140+(id == PREFS && opened(SHELL) ? 156 : 0),d.y+10,148,48);
 }
 
-static Rect swatch(int i) {
+static Rect palette(void) {
     Rect r = windows[PREFS];
-    return R(r.x+28+68*i,r.y+136,48,48);
+    return R(r.x+(r.w-376)/2,r.y+(r.h-450)/2,376,450);
 }
 
-static Rect close_button(Rect r) {
-    return R(r.x+r.w-40,r.y+4,32,32);
+static Rect preview(int i) {
+    Rect r = palette();
+    return R(r.x+16+184*(i%2),r.y+208+118*(i/2),160,90);
+}
+
+static Rect swatch(int i) {
+    Rect r = palette();
+    return R(r.x+28+68*i,r.y+118,49,49);
+}
+
+enum control { CLOSE, MAXIMIZE, MINIMIZE };
+
+static Rect button(Rect r, enum control c) {
+    return R(r.x+r.w-40-36*c,r.y+4,32,32);
 }
 
 static void panel(Rect r, uint32_t edge, uint32_t fill) {
@@ -82,16 +102,34 @@ static void panel(Rect r, uint32_t edge, uint32_t fill) {
     box(R(r.x+1,r.y+1,r.w-2,r.h-2),14,fill);
 }
 
+static enum label title_for(enum window id) {
+    if (id == PREFS) return SETTINGS;
+    return screen.mode == TTY_SHELL ? MOS : MINO;
+}
+
 static void draw_window(enum window id) {
-    if (!opened(id)) return;
-    Rect r = windows[id], b = close_button(r);
+    if (!visible(id)) return;
+    Rect r = windows[id], b = button(r,CLOSE);
     int active = focus == id;
     panel(r,active ? accent : 0x344055,INK);
     box(R(r.x+1,r.y+1,r.w-2,39),14,PANEL);
     box(R(r.x+1,r.y+20,r.w-2,20),0,PANEL);
     if (id == SHELL) terminal_icon(r.x+24,r.y+20,24);
     else gear(r.x+24,r.y+20,accent,PANEL);
-    label(id == SHELL ? MOS : SETTINGS,r.x+46,r.y+20,active ? WHITE : MUTED);
+    label(title_for(id),r.x+46,r.y+20,active ? WHITE : MUTED);
+    Rect m = button(r,MINIMIZE), z = button(r,MAXIMIZE);
+    if (inside(m)) box(m,9,0x354460);
+    stroke(m.x+10,m.y+19,12,0,1,WHITE);
+    uint32_t bg = inside(z) ? 0x354460 : PANEL;
+    if (inside(z)) box(z,9,bg);
+    if (maximized[id]) {
+        box(R(z.x+12,z.y+8,12,12),2,WHITE);
+        box(R(z.x+14,z.y+10,8,8),1,bg);
+        z.x -= 2;
+        z.y += 2;
+    }
+    box(R(z.x+10,z.y+10,12,12),2,WHITE);
+    box(R(z.x+12,z.y+12,8,8),1,bg);
     if (inside(b)) box(b,9,0xac354e);
     stroke(b.x+11,b.y+11,10,10,1,WHITE);
     stroke(b.x+21,b.y+11,-10,10,1,WHITE);
@@ -99,6 +137,7 @@ static void draw_window(enum window id) {
         console(r,&screen,active && popup == CLOSED);
         return;
     }
+    r = palette();
     label(ACCENT,r.x+30,r.y+75,WHITE);
     label(DESCRIPTION,r.x+30,r.y+103,MUTED);
     for (int i = 0; i < 5; i++) {
@@ -111,6 +150,14 @@ static void draw_window(enum window id) {
             stroke(x-7,y,5,5,1,INK);
             stroke(x-2,y+5,10,-10,1,INK);
         }
+    }
+    label(WALLPAPERS,r.x+16,r.y+187,WHITE);
+    if (save_failed) label(UNSAVED,r.x+128,r.y+187,0xff9cae);
+    for (int i = 0; i < 4; i++) {
+        Rect t = preview(i);
+        box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : 0x344055);
+        thumbnail(t,i);
+        centered(GREMLIN+i,R(t.x-10,t.y+t.h+2,180,24),i == wallpaper ? accent : WHITE);
     }
 }
 
@@ -141,7 +188,7 @@ static void draw_panels(void) {
         if (!opened(id)) continue;
         Rect t = task(id);
         tint(t,13,id == focus ? accent : WHITE,id == focus ? 45 : inside(t) ? 38 : 14);
-        centered(id == SHELL ? MOS : SETTINGS,t,WHITE);
+        centered(title_for(id),t,WHITE);
         if (id == focus) box(R(t.x+46,t.y+t.h-4,56,3),1,accent);
     }
 }
@@ -181,8 +228,7 @@ static void draw_popup(void) {
     }
 }
 
-static int paint(void) {
-    background();
+void compose(void) {
     if (inside(ICON)) tint(ICON,18,0x709ad1,44);
     terminal_icon(72,110,66);
     centered(MOS,R(20,147,104,30),WHITE);
@@ -190,7 +236,6 @@ static int paint(void) {
     draw_window(focus);
     draw_panels();
     draw_popup();
-    return present(mx,my);
 }
 
 static void click(void) {
@@ -216,20 +261,38 @@ static void click(void) {
         if (inside(R(d.x+8,d.y,56,d.h))) { activate(SHELL); return; }
         if (inside(R(d.x+66,d.y,56,d.h))) { activate(PREFS); return; }
         for (enum window id = SHELL; id <= PREFS; id++)
-            if (opened(id) && inside(task(id))) focus = id;
+            if (opened(id) && inside(task(id))) activate(id);
         return;
     }
     enum window id = focus;
-    if (!opened(id) || !inside(windows[id])) id = other(id);
-    if (opened(id) && inside(windows[id])) {
+    if (!visible(id) || !inside(windows[id])) id = other(id);
+    if (visible(id) && inside(windows[id])) {
         focus = id;
         Rect r = windows[id];
-        if (inside(close_button(r))) close_window(id);
-        else if (my < r.y+40) {
+        if (inside(button(r,CLOSE))) {
+            if (id == SHELL && screen.mode != TTY_SHELL)
+                sys_tty_input(0x18);
+            else close_window(id);
+        } else if (inside(button(r,MINIMIZE))) {
+            minimized[id] = 1;
+            focus = visible(other(id)) ? other(id) : NONE;
+        } else if (inside(button(r,MAXIMIZE))) {
+            if (maximized[id]) windows[id] = normal[id];
+            else {
+                normal[id] = r;
+                windows[id] = R(0,48,width,dock().y-48);
+            }
+            maximized[id] = !maximized[id];
+        } else if (my < r.y+40 && !maximized[id]) {
             drag = id;
             grab_x = mx-r.x;
             grab_y = my-r.y;
         } else if (id == PREFS) {
+            for (int i = 0; i < 4; i++) if (inside(preview(i))) {
+                int retry = save_failed;
+                choose_wallpaper(i);
+                if (retry && !save_failed) damage(palette());
+            }
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
     } else if (inside(ICON)) activate(SHELL);
@@ -254,16 +317,129 @@ static void handle(struct input_event e) {
     }
 }
 
+/* Compare once per batch, so many relative events cause one move. */
+struct state {
+    int x, y;
+    enum window focus;
+    enum popup popup;
+    uint32_t accent;
+    Rect win[3], dock;
+    int shown[3];
+};
+
+static struct state snapshot(void) {
+    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock()};
+    for (int i = SHELL; i <= PREFS; i++) {
+        s.win[i] = windows[i];
+        s.shown[i] = visible(i);
+    }
+    return s;
+}
+
+static void hover(struct state *old, Rect r) {
+    int was = old->x >= r.x && old->x < r.x+r.w && old->y >= r.y && old->y < r.y+r.h;
+    if (was != inside(r)) damage(r);
+}
+
+static void invalidate(struct state *old) {
+    int style = old->accent != accent;
+    if (style) {
+        damage(R(0,0,50,48));
+        damage(ICON);
+    }
+    hover(old,ICON);
+    hover(old,TOP_GEAR);
+    hover(old,TOP_POWER);
+    if (old->popup != popup) {
+        if (old->popup) damage_panel(old->popup == MENU ? MENU_BOX : DIALOG);
+        if (popup) damage_panel(popup == MENU ? MENU_BOX : DIALOG);
+        if (visible(SHELL)) damage(cell(windows[SHELL],screen.col,screen.row));
+    }
+    if (popup == MENU) {
+        hover(old,option(0));
+        hover(old,option(1));
+    } else if (popup) hover(old,action(0));
+    if (old->dock.w != dock().w) {
+        damage_panel(old->dock);
+        damage_panel(dock());
+    } else {
+        if (old->focus != focus || style) {
+            if (old->focus) damage(task(old->focus));
+            if (focus) damage(task(focus));
+        }
+    }
+    /* Only the shared area changes layer order when focus switches. */
+    if (old->focus != focus && visible(SHELL) && visible(PREFS)) {
+        Rect a = windows[SHELL], b = windows[PREFS];
+        int x = a.x > b.x ? a.x : b.x, y = a.y > b.y ? a.y : b.y;
+        int right = a.x+a.w < b.x+b.w ? a.x+a.w : b.x+b.w;
+        int bottom = a.y+a.h < b.y+b.h ? a.y+a.h : b.y+b.h;
+        if (right+40 > x && bottom+40 > y) damage_panel(R(x,y,right-x,bottom-y));
+    }
+    for (int i = SHELL; i <= PREFS; i++) {
+        Rect a = old->win[i], b = windows[i];
+        if (old->shown[i] != visible(i) || a.x != b.x || a.y != b.y || a.w != b.w || a.h != b.h) {
+            if (old->shown[i]) damage_panel(a);
+            if (visible(i)) damage_panel(b);
+        }
+        if (opened(i) && i != (int)focus) hover(old,task(i));
+        if (!visible(i)) continue;
+        for (int c = CLOSE; c <= MINIMIZE; c++) hover(old,button(b,c));
+        if (i == PREFS)
+            for (int j = 0; j < 5; j++) hover(old,swatch(j));
+        if (style || old->focus != focus) {
+            damage(R(b.x,b.y,b.w,40));
+            damage(R(b.x,b.y+40,1,b.h-40));
+            damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
+            damage(R(b.x,b.y+b.h-16,b.w,16));
+            if (i == SHELL) damage(cell(b,screen.col,screen.row));
+            if (i == PREFS && style) {
+                Rect t = preview(wallpaper);
+                damage(R(t.x-10,t.y-3,180,120));
+                for (int j = 0; j < 5; j++)
+                    if (accents[j] == old->accent || accents[j] == accent) damage(swatch(j));
+            }
+        }
+    }
+}
+
+static void update_tty(void) {
+    static struct tty_screen next;
+    int n = sys_tty_read(&next);
+    if (n < 0) { close_window(SHELL); return; }
+    if (!n) return;
+    Rect r = windows[SHELL];
+    for (unsigned y = 0; visible(SHELL) && y < TTY_ROWS; y++) {
+        int left = TTY_COLS, right = -1;
+        for (unsigned x = 0; x < TTY_COLS; x++) {
+            if (screen.cells[y][x] == next.cells[y][x] &&
+                ((screen.row == y && screen.col == x) == (next.row == y && next.col == x))) continue;
+            if (left == TTY_COLS) left = x;
+            right = x;
+        }
+        if (right >= left) {
+            Rect span = cell(r,left,y);
+            span.w *= right-left+1;
+            damage(span);
+        }
+    }
+    if (screen.mode != next.mode) {
+        if (visible(SHELL)) damage(R(r.x,r.y,r.w,40));
+        damage(task(SHELL));
+    }
+    screen = next;
+}
+
 int main(void) {
     if (!ui_init()) return 1;
     mx = width/2;
     my = height/2;
     int w = TTY_COLS*8+32, h = TTY_ROWS*16+66;
     windows[SHELL] = R((width-w)/2,clamp((height-h)/2-20,48,dock().y-h),w,h);
-    windows[PREFS] = R((width-376)/2,(height-218)/2,376,218);
-    if (paint() < 0) return 1;
-    int dirty = 0;
+    windows[PREFS] = R((width-376)/2,clamp((height-450)/2,48,dock().y-450),376,450);
+    if (present(mx,my) < 0) return 1;
     for (;;) {
+        struct state old = snapshot();
         struct input_event e;
         /* Drain one queue per refresh. */
         for (int i = 0; i < 256; i++) {
@@ -271,15 +447,10 @@ int main(void) {
             if (n < 0) return 1;
             if (!n) break;
             handle(e);
-            dirty = 1;
         }
-        if (opened(SHELL)) {
-            int n = sys_tty_read(&screen);
-            if (n < 0) close_window(SHELL);
-            if (n) dirty = 1;
-        }
-        if (dirty && paint() < 0) return 1;
-        dirty = 0;
+        if (opened(SHELL)) update_tty();
+        invalidate(&old);
+        if (present(mx,my) < 0) return 1;
         sys_sleep(10);
     }
 }

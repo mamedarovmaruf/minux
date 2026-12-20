@@ -2,7 +2,7 @@
 
 An educational monolithic hobby kernel for x86 (32-bit), written in C and NASM.
 
-Minux boots via Multiboot and starts a user-space desktop in QEMU. The desktop displays the planet wallpaper, a Bibata pointer and windows for MOS and appearance settings. The standalone MOS console remains available with `cargo run -- --mos`.
+Minux boots via Multiboot and starts a user-space desktop in QEMU. The desktop displays the Gremlin wallpaper by default, a Bibata pointer and windows for MOS and appearance settings. The standalone MOS console remains available with `cargo run -- --mos`.
 
 ## Project structure
 
@@ -114,9 +114,17 @@ See `syscall.h` for the ABI and `user/lib/ulib.h` for wrappers.
 - The owner polls `SYS_INPUT_EVENT(&event)` (1 for an event, 0 if empty, negative on error). `INPUT_KEY` carries a Set 1 code (bit 8 for E0) and value 1 for press or 0 for release. Overflow drops the oldest event.
 - `INPUT_REL` reports a signed delta for `REL_X` (right positive) or `REL_Y` (down positive). `INPUT_BUTTON` reports `BTN_LEFT`, `BTN_RIGHT` or `BTN_MIDDLE` with value 1 for press and 0 for release.
 
+### Partial presentation
+
+The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the screen. Only that owner can call `SYS_VIDEO_RECT` with the same full-size, tightly packed XRGB buffer and byte count. EDX packs x and y, ESI packs width and height (first value in the high 16 bits). The kernel checks the bounds and all source rows before copying through the physical pitch. Motion alone sends the clipped old and new Bibata rectangles. Scene changes recompose clipped regions in layer order, including shadows.
+
 ### Desktop and MOS window
 
 Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The two launcher icons stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
+
+Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
+
+Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
 - `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
 - `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
@@ -157,7 +165,15 @@ Linux or WSL2 is required. The build uses 32-bit ELF output, which is not availa
 sudo apt install nasm gcc binutils qemu-system-x86 cargo imagemagick fonts-dejavu-core
 ```
 
-ImageMagick (`magick` or `convert` with WebP support) scales the 1672 × 941 planet wallpaper in `assets/minuxplanet.webp` with a Lanczos filter at build time. The 1920 × 1080 crop preserves the aspect ratio and dark left edge. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
+On Fedora, install both desktop fonts before building:
+
+```bash
+sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts
+```
+
+Choose **Настройки → Обои** to switch between Gremlin (default), Planet, Neon Horizon and Above the Clouds. The choice is saved in `MINUX.WAL` on the guest FAT disk. If the disk is unavailable or the filename is occupied by unrelated data, the wallpaper still changes for this session and the panel shows “Выбор не сохранён”.
+
+ImageMagick (`magick` or `convert` with WebP support) prepares centered aspect-preserving 1920 × 1080 wallpapers and 160 × 90 previews with Lanczos filtering. The desktop embeds losslessly packed RGB runs and deltas. Only the chosen image is expanded, using the existing frame as temporary storage before a full repaint. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
 
 The desktop draws antialiased icons, thin rounded borders, soft shadows and translucent panels without live blur. Standalone MOS keeps the original console font.
 
@@ -200,6 +216,8 @@ qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=i
 
 ### Desktop checks in QEMU 10.0.13
 
+- Compared main (`9b76dc1`) and partial presentation at 1920 × 1080 with standard VGA. Temporary instrumentation counted bytes copied to the framebuffer for ten horizontal 40-pixel steps 120 ms apart over plain wallpaper. Each step went from 8,294,400 bytes to two 32 × 32 rectangles (8,192 bytes total). Both runs made zero presentations in one idle second.
+- Tested the four corners, hover, overlapping tasks, dragging and closing. Restoring from the dock and toggling maximize preserved the partially typed MOS command, the unsaved Mino buffer and the settings window. Saved a new `zz7.txt` in a temporary disk snapshot and reopened it in the same boot. All 35 QEMU screen captures matched a temporary build forced to redraw the full scene on each change.
 - Clean build and headless QEMU launches through `cargo run` and `cargo run -- --mos`. Compared unobstructed areas of the 1920 × 1080 desktop with the filtered wallpaper. Mouse tests used injected QEMU input. Physical pointer capture was not tested here.
 - Moved the Bibata pointer, opened MOS from the desktop and ran `help`, `fetch` and `echo ok`. Verified the accent change, task switching, keyboard focus and task removal on close.
 - In separate runs, confirmed reboot (QMP `guest-reset` followed by a fresh desktop) and shutdown (QMP `guest-shutdown`, QEMU exit code 0).

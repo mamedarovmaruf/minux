@@ -23,6 +23,7 @@ static uint32_t rows = TEXT_ROWS;
 
 static int gfx = 0;
 static int offscreen, dirty;
+static uint32_t mode;
 static uint32_t scale2 = 2;                 
 static uint32_t cell_w = 8, cell_h = 16;
 static uint32_t off_x = 0, off_y = 0;
@@ -194,6 +195,7 @@ void clear_screen(void) {
 
 /* Reuse the normal terminal parser, cursor and scroll logic without touching VRAM. */
 void terminal_offscreen(int enable) {
+    mode = TTY_SHELL;
     offscreen = enable;
     color = VGA_LIGHT_GREY;
     if (!enable) {
@@ -205,9 +207,31 @@ void terminal_offscreen(int enable) {
     clear_screen();
 }
 
+/* An alternate screen leaves the shell's partial line and scrollback intact. */
+void terminal_mode(uint32_t next) {
+    static struct tty_screen shell;
+    static uint8_t shell_color;
+    if (mode == next) return;
+    if (mode == TTY_SHELL) {
+        kmemcpy(shell.cells, cells, sizeof(shell.cells));
+        shell.row = row;
+        shell.col = col;
+        shell_color = color;
+    } else if (next == TTY_SHELL) {
+        kmemcpy(cells, shell.cells, sizeof(shell.cells));
+        row = shell.row;
+        col = shell.col;
+        color = shell_color;
+        update_cursor();
+    }
+    mode = next;
+    dirty = 1;
+}
+
 int terminal_snapshot(struct tty_screen *out) {
     if (!offscreen || !dirty) return 0;
     kmemcpy(out->cells, cells, sizeof(out->cells));
+    out->mode = mode;
     out->row = row;
     out->col = col;
     dirty = 0;

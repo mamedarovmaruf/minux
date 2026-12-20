@@ -11,3 +11,10 @@ MOS
 Отмена
 Выключение недоступно
 Не удалось запустить MOS
+Mino
+Обои
+Gremlin
+Planet
+Neon Horizon
+Above the Clouds
+Выбор не сохранён

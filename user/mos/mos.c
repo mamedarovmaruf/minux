@@ -414,7 +414,9 @@ static void cmd_halt(int argc, char **argv) {
 }
 
 static void cmd_mino(int argc, char **argv) {
+    sys_tty_mode(TTY_EDITOR);
     mino_run(argc > 1 ? argv[1] : 0);
+    sys_tty_mode(TTY_SHELL);
 }
 
 static int tokenize(char *line, char **argv) {

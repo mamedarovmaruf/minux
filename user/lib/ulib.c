@@ -34,9 +34,14 @@ int sys_video_mode(struct video_mode *out) { return sc(SYS_VIDEO_MODE, P(out), 0
 int sys_video_present(const uint32_t *pixels, uint32_t bytes) {
     return sc(SYS_VIDEO_PRESENT, P(pixels), bytes, 0, 0);
 }
+int sys_video_rect(const uint32_t *pixels, uint32_t bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if ((x | y | w | h) > 65535) return VIDEO_INVALID;
+    return sc(SYS_VIDEO_RECT, P(pixels), bytes, (x << 16) | y, (w << 16) | h);
+}
 int sys_input_event(struct input_event *out) { return sc(SYS_INPUT_EVENT, P(out), 0, 0, 0); }
 uint32_t sys_disk_sectors(void) { return (uint32_t)sc(SYS_DISK_SECTORS, 0, 0, 0, 0); }
 
+int sys_tty_mode(enum tty_mode mode) { return sc(SYS_TTY_MODE, mode, 0, 0, 0); }
 int sys_tty_open(void) { return sc(SYS_TTY_OPEN, 0, 0, 0, 0); }
 int sys_tty_read(struct tty_screen *out) { return sc(SYS_TTY_READ, P(out), 0, 0, 0); }
 int sys_tty_input(uint8_t c) { return sc(SYS_TTY_INPUT, c, 0, 0, 0); }
