@@ -255,8 +255,7 @@ gdb build/kernel.elf -ex 'target remote :1234'
 
 ## Screenshots
 
-<img width="713" height="408" alt="Снимок экрана от 2026-11-08 17-09-50" src="https://github.com/user-attachments/assets/4ea63fd7-ddb8-4f3b-ad74-d54257e374c7" />
-<img width="1920" height="1080" alt="minux" src="https://github.com/user-attachments/assets/c2a14643-7470-473f-aa2f-a0b3899b13fd" />
+<img width="1920" height="1080" alt="Снимок экрана от 2026-12-20 21-50-44" src="https://github.com/user-attachments/assets/28f22075-de3c-4867-8cd2-70b719e1c0de" />
 <img width="724" height="401" alt="panic" src="https://github.com/user-attachments/assets/c0836839-9761-471d-a732-5fb64a93553e" />
 
 
