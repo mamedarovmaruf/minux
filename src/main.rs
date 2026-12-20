@@ -259,7 +259,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
     let object = out.join("desktop_assets.o");
     let image = "assets/minuxplanet.webp";
     let labels = "assets/desktop-labels.txt";
-    if is_stale(&object, &[image.into(), labels.into(), "src/main.rs".into()]) {
+    if is_stale(&object, &[image.into(), "assets/mos.webp".into(), labels.into(), "src/main.rs".into()]) {
         let tool = find_first(&["magick".into(), "convert".into()])
             .ok_or("Install ImageMagick with WebP support and fonts-dejavu-core")?;
         // ImageMagick may warn about a missing font and still exit successfully.
@@ -276,6 +276,16 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         cmd.args([image, "-filter", "Lanczos", "-resize", "1920x1080^",
                   "-gravity", "West", "-extent", "1920x1080", "-depth", "8"]).arg(format!("rgb:{}/planet.rgb", out.display()));
         run_step(log, cmd)?;
+
+        // Strip the transparent margin before scaling the same artwork for each surface.
+        for size in [24, 42, 66] {
+            let mut icon = Command::new(&tool);
+            icon.args(["assets/mos.webp", "-trim", "+repage", "-filter", "Lanczos", "-resize"])
+                .arg(format!("{size}x{size}")).args(["-background", "none", "-gravity", "center", "-extent"])
+                .arg(format!("{size}x{size}")).args(["-depth", "8"])
+                .arg(format!("rgba:{}/mos{size}.rgba", out.display()));
+            run_step(log, icon)?;
+        }
 
         // One 320x32 grayscale mask per line, in the order used by desktop/ui.h.
         let text = fs::read_to_string(labels).map_err(|e| e.to_string())?;
@@ -310,7 +320,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
 
         let mut ld = Command::new(&tc.ld);
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
-                                  "-o", "desktop_assets.o", "planet.rgb", "labels.gray", "mono.gray"]);
+                                  "-o", "desktop_assets.o", "planet.rgb", "labels.gray", "mono.gray",
+                                  "mos24.rgba", "mos42.rgba", "mos66.rgba"]);
         run_step(log, ld)?;
     }
     Ok(object)

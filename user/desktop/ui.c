@@ -270,14 +270,18 @@ void centered(enum label id, Rect r, uint32_t c) {
     label(id, r.x + (r.w - lengths[id])/2, r.y + r.h/2, c);
 }
 
+extern const uint8_t _binary_mos24_rgba_start[], _binary_mos42_rgba_start[], _binary_mos66_rgba_start[];
+
 void terminal_icon(int x, int y, int size) {
-    int r = size/2, d = size/8;
-    if (size >= 42) shadow((Rect){x-r,y-r,size,size},size/4);
-    box((Rect){x-r,y-r,size,size}, size/4, mix(accent,WHITE,36));
-    box((Rect){x-r+2,y-r+2,size-4,size-4}, size/4-1, mix(0x0b162a,accent,44));
-    stroke(x-d*2,y-d,d,d,size/22+1, WHITE);
-    stroke(x-d,y,-d,d,size/22+1, WHITE);
-    stroke(x,y+d,d*2,0,size/22+1, accent);
+    const uint8_t *p = size == 24 ? _binary_mos24_rgba_start :
+                       size == 42 ? _binary_mos42_rgba_start : _binary_mos66_rgba_start;
+    x -= size/2;
+    y -= size/2;
+    if (size >= 42) shadow((Rect){x,y,size,size},size/4);
+    if (!intersects((Rect){x,y,size,size})) return;
+    for (int j = 0; j < size; j++)
+        for (int i = 0; i < size; i++, p += 4)
+            if (p[3]) pixel(x+i,y+j,rgb(p),p[3]);
 }
 
 void gear(int x, int y, uint32_t c, uint32_t bg) {

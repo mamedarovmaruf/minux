@@ -14,7 +14,6 @@ static const uint32_t accents[] = {0x65baff, 0x9e91ff, 0xff86ac, 0xffba70, 0x54d
 
 #define R(x,y,w,h) ((Rect){(x),(y),(w),(h)})
 #define ICON R(20,68,104,116)
-#define EDITOR_ICON R(132,68,104,116)
 #define TOP_GEAR R(width-108,0,48,48)
 #define TOP_POWER R(width-56,0,48,48)
 #define MENU_BOX R(width-234,56,222,108)
@@ -220,15 +219,6 @@ void compose(void) {
     if (inside(ICON)) tint(ICON,18,0x709ad1,44);
     terminal_icon(72,110,66);
     centered(MOS,R(20,147,104,30),WHITE);
-    if (inside(EDITOR_ICON)) tint(EDITOR_ICON,18,0x709ad1,44);
-    shadow(R(151,77,66,66),16);
-    box(R(151,77,66,66),16,accent);
-    box(R(153,79,62,62),14,0x1b2940);
-    box(R(168,90,30,39),5,WHITE);
-    for (int i = 0; i < 3; i++) stroke(174,98+i*7,12,0,1,0x536785);
-    stroke(185,122,16,-16,5,INK);
-    stroke(185,122,16,-16,3,accent);
-    centered(MINO,R(132,147,104,30),WHITE);
     draw_window(other(focus));
     draw_window(focus);
     draw_panels();
@@ -268,7 +258,7 @@ static void click(void) {
         Rect r = windows[id];
         if (inside(button(r,CLOSE))) {
             if (id == SHELL && screen.mode != TTY_SHELL)
-                sys_tty_input(screen.mode == TTY_FILENAME ? 27 : 0x18);
+                sys_tty_input(0x18);
             else close_window(id);
         } else if (inside(button(r,MINIMIZE))) {
             minimized[id] = 1;
@@ -288,10 +278,6 @@ static void click(void) {
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
     } else if (inside(ICON)) activate(SHELL);
-    else if (inside(EDITOR_ICON)) {
-        activate(SHELL);
-        if (mos_pid > 0 && screen.mode == TTY_SHELL) sys_tty_input(TTY_OPEN_EDITOR);
-    }
 }
 
 static void handle(struct input_event e) {
@@ -342,10 +328,8 @@ static void invalidate(struct state *old) {
     if (style) {
         damage(R(0,0,50,48));
         damage(ICON);
-        damage(EDITOR_ICON);
     }
     hover(old,ICON);
-    hover(old,EDITOR_ICON);
     hover(old,TOP_GEAR);
     hover(old,TOP_POWER);
     if (old->popup != popup) {
@@ -361,7 +345,6 @@ static void invalidate(struct state *old) {
         damage_panel(old->dock);
         damage_panel(dock());
     } else {
-        if (style) damage(R(dock().x+12,dock().y+10,48,48));
         if (old->focus != focus || style) {
             if (old->focus) damage(task(old->focus));
             if (focus) damage(task(focus));

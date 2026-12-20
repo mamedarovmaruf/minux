@@ -57,8 +57,7 @@ enum { VIDEO_INVALID = -1, VIDEO_UNAVAILABLE = -2, VIDEO_BUSY = -3 };
 /* One off-screen console for the display owner. Cells are VGA attribute:byte. */
 #define TTY_COLS 88
 #define TTY_ROWS 25
-enum tty_mode { TTY_SHELL, TTY_FILENAME, TTY_EDITOR };
-#define TTY_OPEN_EDITOR 0x90 /* outside the translated keyboard codes */
+enum tty_mode { TTY_SHELL, TTY_EDITOR };
 struct tty_screen {
     uint16_t cells[TTY_ROWS][TTY_COLS];
     uint32_t row, col, mode;
