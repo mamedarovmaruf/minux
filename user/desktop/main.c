@@ -80,6 +80,11 @@ static Rect palette(void) {
     return R(r.x+(r.w-376)/2,r.y+(r.h-450)/2,376,450);
 }
 
+static Rect theme_button(int is_light) {
+    Rect r = palette();
+    return R(r.x+133+(is_light ? 0 : 109),r.y+51,107,34);
+}
+
 static Rect preview(int i) {
     Rect r = palette();
     return R(r.x+16+184*(i%2),r.y+208+118*(i/2),160,90);
@@ -111,84 +116,90 @@ static void draw_window(enum window id) {
     if (!visible(id)) return;
     Rect r = windows[id], b = button(r,CLOSE);
     int active = focus == id;
-    panel(r,active ? accent : 0x344055,INK);
+    panel(r,EDGE,INK);
     box(R(r.x+1,r.y+1,r.w-2,39),14,PANEL);
     box(R(r.x+1,r.y+20,r.w-2,20),0,PANEL);
     if (id == SHELL) terminal_icon(r.x+24,r.y+20,24);
-    else gear(r.x+24,r.y+20,accent,PANEL);
-    label(title_for(id),r.x+46,r.y+20,active ? WHITE : MUTED);
+    else gear(r.x+24,r.y+20,TEXT,PANEL);
+    label(title_for(id),r.x+46,r.y+20,active ? TEXT : MUTED);
     Rect m = button(r,MINIMIZE), z = button(r,MAXIMIZE);
-    if (inside(m)) box(m,9,0x354460);
-    stroke(m.x+10,m.y+19,12,0,1,WHITE);
-    uint32_t bg = inside(z) ? 0x354460 : PANEL;
+    if (inside(m)) box(m,9,HOVER);
+    stroke(m.x+10,m.y+19,12,0,1,TEXT);
+    uint32_t bg = inside(z) ? HOVER : PANEL;
     if (inside(z)) box(z,9,bg);
     if (maximized[id]) {
-        box(R(z.x+12,z.y+8,12,12),2,WHITE);
+        box(R(z.x+12,z.y+8,12,12),2,TEXT);
         box(R(z.x+14,z.y+10,8,8),1,bg);
         z.x -= 2;
         z.y += 2;
     }
-    box(R(z.x+10,z.y+10,12,12),2,WHITE);
+    box(R(z.x+10,z.y+10,12,12),2,TEXT);
     box(R(z.x+12,z.y+12,8,8),1,bg);
     if (inside(b)) box(b,9,0xac354e);
-    stroke(b.x+11,b.y+11,10,10,1,WHITE);
-    stroke(b.x+21,b.y+11,-10,10,1,WHITE);
+    uint32_t cross = inside(b) ? 0xffffff : TEXT;
+    stroke(b.x+11,b.y+11,10,10,1,cross);
+    stroke(b.x+21,b.y+11,-10,10,1,cross);
     if (id == SHELL) {
         console(r,&screen,active && popup == CLOSED);
         return;
     }
     r = palette();
-    label(ACCENT,r.x+30,r.y+75,WHITE);
-    label(DESCRIPTION,r.x+30,r.y+103,MUTED);
+    label(APPEARANCE,r.x+16,r.y+68,TEXT);
+    for (int i = 0; i < 2; i++) {
+        Rect t = theme_button(i);
+        box(t,9,i == light ? accent : PANEL);
+        centered(i ? LIGHT : DARK,t,i == light ? 0x202024 : TEXT);
+    }
+    label(ACCENT,r.x+16,r.y+104,MUTED);
     for (int i = 0; i < 5; i++) {
         Rect s = swatch(i);
         int x = s.x+24, y = s.y+24;
-        if (accent == accents[i] || inside(s)) disk(x,y,24,WHITE);
+        if (accent == accents[i] || inside(s)) disk(x,y,24,TEXT);
         disk(x,y,22,INK);
         disk(x,y,19,accents[i]);
         if (accent == accents[i]) {
-            stroke(x-7,y,5,5,1,INK);
-            stroke(x-2,y+5,10,-10,1,INK);
+            stroke(x-7,y,5,5,1,0x212124);
+            stroke(x-2,y+5,10,-10,1,0x212124);
         }
     }
-    label(WALLPAPERS,r.x+16,r.y+187,WHITE);
-    if (save_failed) label(UNSAVED,r.x+128,r.y+187,0xff9cae);
+    label(WALLPAPERS,r.x+16,r.y+187,TEXT);
+    if (save_failed || theme_failed) label(UNSAVED,r.x+128,r.y+187,DANGER);
     for (int i = 0; i < 4; i++) {
         Rect t = preview(i);
-        box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : 0x344055);
+        box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : EDGE);
         thumbnail(t,i);
-        centered(GREMLIN+i,R(t.x-10,t.y+t.h+2,180,24),i == wallpaper ? accent : WHITE);
+        centered(GREMLIN+i,R(t.x-10,t.y+t.h+2,180,24),i == wallpaper ? TEXT : MUTED);
     }
 }
 
 static void draw_panels(void) {
-    tint(R(0,0,width,48),0,0x111b2b,186);
-    tint(R(0,47,width,1),0,WHITE,30);
+    tint(R(0,0,width,48),0,PANEL,234);
+    tint(R(0,47,width,1),0,TEXT,30);
     // Small orbital mark.
-    disk(29,23,10,accent);
-    stroke(14,30,30,-14,2,0x0d1523);
-    stroke(14,30,30,-14,1,WHITE);
-    label(MINUX,54,23,WHITE);
-    box(R(119,14,1,20),0,0x394358);
+    disk(29,23,10,0x65baff);
+    stroke(14,30,30,-14,2,PANEL);
+    stroke(14,30,30,-14,1,TEXT);
+    label(MINUX,54,23,TEXT);
+    box(R(119,14,1,20),0,EDGE);
     label(DESKTOP,140,23,MUTED);
-    if (inside(TOP_GEAR)) box(R(width-104,4,40,40),10,PANEL);
-    if (inside(TOP_POWER)) box(R(width-52,4,40,40),10,PANEL);
-    gear(width-84,24,inside(TOP_GEAR) ? accent : WHITE,inside(TOP_GEAR) ? PANEL : 0x0d1523);
-    power_icon(width-32,24,inside(TOP_POWER) ? accent : WHITE,inside(TOP_POWER) ? PANEL : 0x0d1523);
+    if (inside(TOP_GEAR)) box(R(width-104,4,40,40),10,HOVER);
+    if (inside(TOP_POWER)) box(R(width-52,4,40,40),10,HOVER);
+    gear(width-84,24,TEXT,inside(TOP_GEAR) ? HOVER : PANEL);
+    power_icon(width-32,24,TEXT,inside(TOP_POWER) ? HOVER : PANEL);
 
     Rect d = dock();
     shadow(d,22);
-    tint(d,22,0xc0d9ff,68);
-    tint(R(d.x+1,d.y+1,d.w-2,d.h-2),21,0x0b1425,188);
+    tint(d,22,EDGE,195);
+    tint(R(d.x+1,d.y+1,d.w-2,d.h-2),21,PANEL,235);
     terminal_icon(d.x+36,d.y+34,42);
-    disk(d.x+94,d.y+34,21,0x243450);
-    gear(d.x+94,d.y+34,WHITE,0x243450);
-    if (opened(SHELL) || opened(PREFS)) box(R(d.x+129,d.y+16,1,36),0,0x39465f);
+    disk(d.x+94,d.y+34,21,HOVER);
+    gear(d.x+94,d.y+34,TEXT,HOVER);
+    if (opened(SHELL) || opened(PREFS)) box(R(d.x+129,d.y+16,1,36),0,EDGE);
     for (enum window id = SHELL; id <= PREFS; id++) {
         if (!opened(id)) continue;
         Rect t = task(id);
-        tint(t,13,id == focus ? accent : WHITE,id == focus ? 45 : inside(t) ? 38 : 14);
-        centered(title_for(id),t,WHITE);
+        tint(t,13,id == focus ? accent : TEXT,id == focus ? 45 : inside(t) ? 38 : 14);
+        centered(title_for(id),t,TEXT);
         if (id == focus) box(R(t.x+46,t.y+t.h-4,56,3),1,accent);
     }
 }
@@ -206,32 +217,33 @@ static Rect action(int confirm) {
 static void draw_popup(void) {
     if (popup == CLOSED) return;
     if (popup == MENU) {
-        panel(MENU_BOX,0x384760,PANEL);
+        panel(MENU_BOX,EDGE,PANEL);
         for (int i = 0; i < 2; i++) {
             Rect r = option(i);
-            if (inside(r)) box(r,10,0x273953);
-            label(i ? POWEROFF : RESTART,r.x+18,r.y+23,i ? 0xff9cae : WHITE);
+            if (inside(r)) box(r,10,HOVER);
+            label(i ? POWEROFF : RESTART,r.x+18,r.y+23,i ? DANGER : TEXT);
         }
         return;
     }
     Rect r = DIALOG;
-    panel(r,accent,PANEL);
+    panel(r,EDGE,PANEL);
     int confirm = popup == CONFIRM_REBOOT || popup == CONFIRM_OFF;
     enum label title = popup == CONFIRM_REBOOT ? ASK_RESTART :
                        popup == CONFIRM_OFF ? ASK_OFF : popup == FAILED_MOS ? NO_MOS : NO_POWER;
-    centered(title,R(r.x,r.y+18,r.w,52),WHITE);
-    box(action(0),10,inside(action(0)) ? 0x40516a : 0x2a3950);
-    centered(CANCEL,action(0),WHITE);
+    centered(title,R(r.x,r.y+18,r.w,52),TEXT);
+    box(action(0),10,inside(action(0)) ? HOVER : INK);
+    centered(CANCEL,action(0),TEXT);
     if (confirm) {
-        box(action(1),10,popup == CONFIRM_OFF ? 0xff93a2 : accent);
-        centered(popup == CONFIRM_OFF ? POWEROFF : RESTART,action(1),INK);
+        box(action(1),10,popup == CONFIRM_OFF ? 0xffa3aa : 0xd5d5d8);
+        centered(popup == CONFIRM_OFF ? POWEROFF : RESTART,action(1),0x212124);
     }
 }
 
 void compose(void) {
     if (inside(ICON)) tint(ICON,18,0x709ad1,44);
     terminal_icon(72,110,66);
-    centered(MOS,R(20,147,104,30),WHITE);
+    centered(MOS,R(20,148,104,30),0x19191c);
+    centered(MOS,R(20,147,104,30),0xffffff);
     draw_window(other(focus));
     draw_window(focus);
     draw_panels();
@@ -288,6 +300,10 @@ static void click(void) {
             grab_x = mx-r.x;
             grab_y = my-r.y;
         } else if (id == PREFS) {
+            for (int i = 0; i < 2; i++) if (inside(theme_button(i))) {
+                choose_theme(i);
+                damage(palette());
+            }
             for (int i = 0; i < 4; i++) if (inside(preview(i))) {
                 int retry = save_failed;
                 choose_wallpaper(i);
@@ -394,6 +410,7 @@ static void invalidate(struct state *old) {
             damage(R(b.x,b.y+b.h-16,b.w,16));
             if (i == SHELL) damage(cell(b,screen.col,screen.row));
             if (i == PREFS && style) {
+                damage(theme_button(light));
                 Rect t = preview(wallpaper);
                 damage(R(t.x-10,t.y-3,180,120));
                 for (int j = 0; j < 5; j++)
