@@ -1,4 +1,5 @@
 #include "terminal.h"
+#include "gremlin.h"
 #include "panic.h"
 #include "sched.h"
 #include "syscall.h"
@@ -50,31 +51,6 @@ static void halt_forever(void) {
         __asm__ volatile ("cli; hlt");
     }
 }
-
-#define GREMLIN_W    38
-#define GREMLIN_H    19
-
-static const char *gremlin_art[GREMLIN_H] = {
-    "KK                 KK             KKK ",
-    "KGKK              KWWK         KKKGGK ",
-    "KGGGKK           KWWWWK     KKKGGGGGK ",
-    " KGGGGKK        KWWWWWWK  KKGGGGGGGGK ",
-    " KGGGGGGKK    KKWWWWWWWWKKGGGGGGGGGK  ",
-    "  KGGGGGGKKKKKWWWWWWWWWWWKKGGGGGGGK   ",
-    "   KGGGGGGKWWWWWWWWWWWWWWWKGGGGGGKK   ",
-    "    KGGGGKWWWWWWWWWWWWWWWWWKGGGGK     ",
-    "     KKGKWWWKKKKWWWWKKKKWWWWKGKK      ",
-    "       KKWWKKWWKWWWWKWWKKWWWWKK       ",
-    "        KWWKKKKKWWWWKKKKKWWWWK        ",
-    "        KWWWKKKKWWKWWKKKKWWWWK        ",
-    "        KKWWWWWWWKKKKWWWWWWWKK        ",
-    "       KKWWKWWWWWWWKKWWWWWWKWWK       ",
-    "      KWWKWWKWWWWWWWWWWWWKWWKWWK      ",
-    "     KWWWKWWWKWWWWWWWWWWKWWWKWWWKK    ",
-    "    KWWWWWKWWWWKWWWWWWKWWWWKWWWWWK    ",
-    "    KWWKWWWKKWWWWKKWWWWKKWWWWKKWWK    ",
-    "     KKKKKKKKKKKKKKKKKKKKKKKKKKKK     ",
-};
 
 static void draw_gremlin(void) {
     if (term_cols() < GREMLIN_W || term_rows() < GREMLIN_H) return;

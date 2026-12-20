@@ -68,6 +68,15 @@ static void update_cursor(void) {
     }
 }
 
+void terminal_redraw(void) {
+    if (!gfx) return;
+    video_clear(video_color(VGA_BLACK));
+    for (uint32_t y = 0; y < rows; y++)
+        for (uint32_t x = 0; x < cols; x++)
+            draw_cell(x, y, cells[y * cols + x], 0);
+    update_cursor();
+}
+
 static void scroll(void) {
     if (gfx) {
         hide_cursor();
@@ -237,9 +246,7 @@ void terminal_print_video_info(void) {
         print_dec(v->height);
         print_char('x');
         print_dec(v->bpp);
-        print_string(" framebuffer at ");
-        print_hex(v->fb_addr);
-        print_string(" (");
+        print_string(" framebuffer (");
         print_string(v->source);
         print_string("), ");
     } else {

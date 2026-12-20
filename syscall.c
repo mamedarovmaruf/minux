@@ -9,6 +9,7 @@
 #include "keyboard.h"
 #include "video.h"
 #include "fat.h"
+#include "ata.h"
 #include "pit.h"
 #include "io.h"
 #include "panic.h"
@@ -24,7 +25,7 @@ static int user_range_ok(uint32_t addr, uint32_t len) {
     if (addr > USER_STACK_TOP - len) return 0;
     addrspace_t *as = sched_space();
     for (uint32_t p = addr & ~(PAGE_SIZE - 1); p < addr + len; p += PAGE_SIZE) {
-        if (!paging_phys(as, p)) return 0;
+        if (!paging_user_page(as, p)) return 0;
     }
     return 1;
 }
@@ -53,9 +54,41 @@ static void machine_reboot(void) {
     }
 }
 
+static int video_owner;
+
+void syscall_release_video(int pid) {
+    if (video_owner != pid) return;
+    video_owner = 0;
+    keyboard_capture(0);
+    terminal_redraw();
+}
+
+static int present(uint32_t addr, uint32_t bytes) {
+    const struct video_info *v = video_get();
+    if (!v->graphics) return VIDEO_UNAVAILABLE;
+    int pid = sched_current()->pid;
+    if (video_owner && video_owner != pid) return VIDEO_BUSY;
+    if ((addr & 3) || v->width > UINT32_MAX / 4 / v->height ||
+        bytes != v->width * v->height * 4 || !user_range_ok(addr, bytes))
+        return VIDEO_INVALID;
+    if (!video_owner) {
+        video_owner = pid;
+        keyboard_capture(1);
+    }
+    video_present((const uint32_t *)(uintptr_t)addr);
+    return 0;
+}
+
 uint32_t syscall_handler(struct regs *r) {
     uint32_t a = r->ebx, b = r->ecx, c = r->edx, d = r->esi;
     int ret = 0;
+
+    /* Keep background writers (including clock) off the owned display. */
+    if (video_owner && ((r->eax >= SYS_PUTC && r->eax <= SYS_CLEAR_LINE) ||
+                        r->eax == SYS_VIDEO_INFO)) {
+        r->eax = VIDEO_BUSY;
+        return (uint32_t)(uintptr_t)r;
+    }
 
     switch (r->eax) {
     case SYS_EXIT:
@@ -89,6 +122,25 @@ uint32_t syscall_handler(struct regs *r) {
         break;
     case SYS_VIDEO_INFO:
         terminal_print_video_info();
+        break;
+
+    case SYS_VIDEO_MODE: {
+        const struct video_info *v = video_get();
+        if (!v->graphics) { ret = VIDEO_UNAVAILABLE; break; }
+        if (!user_range_ok(a, sizeof(struct video_mode))) { ret = VIDEO_INVALID; break; }
+        *(struct video_mode *)(uintptr_t)a = (struct video_mode){v->width, v->height, v->bpp};
+        break;
+    }
+    case SYS_VIDEO_PRESENT:
+        ret = present(a, b);
+        break;
+    case SYS_INPUT_EVENT:
+        if (video_owner != sched_current()->pid) { ret = VIDEO_BUSY; break; }
+        if (!user_range_ok(a, sizeof(struct input_event))) { ret = VIDEO_INVALID; break; }
+        ret = keyboard_event((struct input_event *)(uintptr_t)a);
+        break;
+    case SYS_DISK_SECTORS:
+        ret = (int)ata_sector_count();
         break;
 
     /* keyboard: no data yet -> block and run the syscall again later */
@@ -129,7 +181,7 @@ uint32_t syscall_handler(struct regs *r) {
         m->total_pages = pmm_total_pages();
         m->free_pages  = pmm_free_pages();
         kheap_stats(&m->heap_used, &m->heap_free, &m->heap_blocks);
-        m->fb_addr     = video_get()->fb_addr;
+        m->reserved    = 0;
         m->kernel_end  = (uint32_t)(uintptr_t)&kernel_end;
         break;
     }

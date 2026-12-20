@@ -15,6 +15,7 @@ typedef struct addrspace {
 #define KHEAP_START 0xC0000000u
 #define KHEAP_MAX   0x01000000u                 /* 16 MB */
 
+int  paging_user_page(addrspace_t *as, uint32_t virt);
 int  paging_init(void);                         /* identity-map RAM, enable paging; 0 = ok */
 int  paging_map(addrspace_t *as, uint32_t virt, uint32_t phys, uint32_t flags);
 void paging_unmap(addrspace_t *as, uint32_t virt);

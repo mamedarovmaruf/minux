@@ -7,7 +7,6 @@
 #include "mino.h"
 #include "ulib.h"
 
-#define MOS_VERSION "0.4"
 #define LINE_MAX 128
 #define ARGS_MAX 16
 
@@ -19,6 +18,7 @@ struct mos_cmd {
     mos_cmd_fn fn;
 };
 
+static void cmd_bars(int argc, char **argv);
 static void cmd_help(int argc, char **argv);
 static void cmd_clear(int argc, char **argv);
 static void cmd_echo(int argc, char **argv);
@@ -43,6 +43,8 @@ static void cmd_kill(int argc, char **argv);
 
 static const struct mos_cmd commands[] = {
     { "help",   "show this list",                  cmd_help   },
+    { "fetch",  "show Minux and system information", cmd_fetch  },
+    { "bars",   "test graphics (Esc to return)",    cmd_bars   },
     { "clear",  "clear the screen",                cmd_clear  },
     { "echo",   "print arguments",                 cmd_echo   },
     { "mos",    "show shell information",          cmd_mos    },
@@ -153,7 +155,6 @@ static void cmd_mem(int argc, char **argv) {
     print_dec(m.free_pages * 4 / 1024); print_string(" MB free\n");
     print_string("Heap:   "); print_dec(m.heap_used); print_string(" B used, ");
     print_dec(m.heap_free); print_string(" B free, "); print_dec(m.heap_blocks); print_string(" blocks\n");
-    print_string("Video:  "); print_hex(m.fb_addr); print_char('\n');
     print_string("Kernel: ends at "); print_hex(m.kernel_end); print_char('\n');
 }
 
@@ -187,6 +188,30 @@ static void cmd_ps(int argc, char **argv) {
         }
         print_string(list[i].name);
         print_char('\n');
+    }
+}
+
+static void cmd_bars(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    struct video_mode mode;
+    if (sys_video_mode(&mode) < 0) {
+        fail("bars", "graphics unavailable in text mode");
+        return;
+    }
+    int pid = sys_spawn("bars");
+    if (pid < 0) {
+        fail("bars", "cannot start program");
+        return;
+    }
+    /* Print the next prompt only after the foreground program finishes. */
+    for (;;) {
+        struct psinfo list[16];
+        int n = sys_ps(list, 16);
+        int i = 0;
+        while (i < n && list[i].pid != (uint32_t)pid) i++;
+        if (i >= n || list[i].state == TASK_ZOMBIE) return;
+        sys_sleep(20);
     }
 }
 

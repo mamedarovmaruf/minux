@@ -21,7 +21,8 @@ minux/
 ├── font8x16.h      8x16 bitmap font (256 glyphs, CP437 layout)
 ├── terminal.c / terminal.h   Text console on top of the framebuffer, VGA text mode as fallback
 ├── keyboard.c / keyboard.h   PS/2 keyboard driver (scancode set 1)
-├── mos.c / mos.h   MOS shell: line editing, parser, built-in commands
+├── user/mos/       Boot shell, including fetch
+├── user/bars/      Full-screen framebuffer and keyboard demo
 ├── multiboot.h     Multiboot info and memory map structures
 ├── pmm.c / pmm.h   Physical memory manager (bitmap of 4 KB pages)
 ├── paging.c / paging.h   x86 paging: identity map, address spaces, map/unmap
@@ -43,7 +44,7 @@ minux/
    - `pmm_init()` reads the Multiboot memory map, `paging_init()` enables paging and `kheap_init()` creates the kernel heap (see Memory management below).
    - `keyboard_init()` drains the controller buffer, registers the keyboard IRQ handler and unmasks IRQ1.
    - `sti` enables hardware interrupts.
-4. `kernel_main` calls `mos_run()`, which reads keys through `keyboard_getchar()` and executes commands.
+4. `kernel_main` spawns `mos` via `proc_spawn` and restarts it if it exits. The embedded ring 3 program starts in `user/mos/main.c` and calls `mos_run()` in `user/mos/mos.c`.
 
 Interrupt path: a hardware IRQ enters an `irqN` stub in `isr.asm`, which pushes a register frame and calls `irq_handler()`. The dispatcher calls the registered handler (for example `keyboard_irq()`) and sends EOI to the PIC.
 
@@ -91,17 +92,26 @@ The `mem` command shows total and free RAM and the heap statistics.
 
 `keyboard.c` reads scancodes from port `0x60` in IRQ1. It supports scancode set 1, which QEMU and most BIOS emulations use by default.
 
-Supported: letters, digits, punctuation, Enter, Backspace, Tab, Space, Shift, Caps Lock and Ctrl (Ctrl+letter produces a control code, so Ctrl+C is `0x03`). Extended `0xE0` keys such as arrows are read and currently ignored.
+Supported: letters, digits, punctuation, Enter, Backspace, Tab, Space, Shift, Caps Lock and Ctrl (Ctrl+letter produces a control code, so Ctrl+C is `0x03`). Extended keys such as arrows have dedicated codes in `keyboard.h`.
 
-Key codes go into a 256-byte ring buffer. `keyboard_getchar()` blocks with `sti; hlt` until a character is available. If the buffer is full, new characters are dropped.
+MOS reads translated characters through blocking `SYS_GETCHAR`. During a graphics session, IRQ1 sends key presses and releases to the screen owner instead, so demo keystrokes do not reach the shell.
+
+### User graphics and input
+
+See `syscall.h` for the ABI and `user/lib/ulib.h` for wrappers.
+
+- `SYS_VIDEO_MODE` fills a `struct video_mode` with width, height and physical bits per pixel. It and `SYS_VIDEO_PRESENT` return `VIDEO_UNAVAILABLE` in text mode.
+- `SYS_VIDEO_PRESENT(pixels, bytes)` takes exactly `width * height * 4` bytes of 4-byte-aligned, tightly packed `uint32_t` pixels in `0x00RRGGBB` format, left to right from the top row. The kernel checks the size and user pages, converts to the display format and respects the hardware pitch. No framebuffer address or mapping is exposed.
+- The first successful present claims the screen until exit, kill or a user fault. The kernel then restores the console and cursor. Invalid buffers return `VIDEO_INVALID`, competing presenters get `VIDEO_BUSY`.
+- The owner polls `SYS_INPUT_EVENT(&event)` (1 for an event, 0 if empty, negative on error). `INPUT_KEY` carries a Set 1 code (bit 8 for E0) and value 1 for press or 0 for release. Overflow drops the oldest event. Other types can reuse the signed value for pointer movement.
 
 ### MOS shell
 
-`mos.c` implements a line-based shell. The prompt is `mos> `. Input is collected into a 127-character line buffer. Backspace removes the last character from the line and the screen. Ctrl+C discards the current line.
+`user/mos/mos.c` implements a line-based shell. The prompt is `mos> `. Input is collected into a 127-character line buffer. Backspace removes the last character from the line and the screen. Ctrl+C discards the current line.
 
 The line is split on spaces and tabs into at most 16 arguments. The first argument is matched against the command table, and an unknown name prints an error.
 
-Built-in commands:
+Selected built-in commands:
 
 | Command  | Description                              |
 |----------|------------------------------------------|
@@ -109,12 +119,14 @@ Built-in commands:
 | `clear`  | clear the screen                         |
 | `echo`   | print the arguments                      |
 | `mos`    | show the shell banner and version        |
-| `mem`    | show total/free RAM, kernel heap usage, framebuffer and kernel entry addresses |
-| `video`  | show the current video mode, framebuffer address and text grid size |
+| `fetch`  | show the panic gremlin and guest system information |
+| `bars`   | run the full-screen colour bars demo |
+| `mem`    | show total/free RAM, kernel heap usage and kernel end address |
+| `video`  | show the current video mode and text grid size |
 | `reboot` | restart the machine through the keyboard controller (`0xFE` on port `0x64`) |
 | `halt`   | stop the CPU with `cli; hlt`             |
 
-To add a command, write a `cmd_*` function in `mos.c` with the signature `void f(int argc, char **argv)` and add one entry to the `commands[]` array.
+To add a command, write a `cmd_*` function in `user/mos/mos.c` with the signature `void f(int argc, char **argv)` and add one entry to the `commands[]` array.
 
 ### Support library
 
@@ -142,15 +154,17 @@ QEMU is started with `-vga std`, which provides the Bochs VBE registers used to 
 
 The build tool compiles every `.asm` and `.c` file in the project root and links them with `linker.ld`. New source files are picked up automatically. Changing a `.h` file rebuilds all `.c` files. The tool also checks that `nasm`, `gcc` or `clang`, `ld` and `qemu-system-x86_64` are installed and prints the apt command if something is missing. Set `CC=clang` to use clang, and `NO_COLOR=1` to disable coloured output.
 
-### Manual build (without Cargo)
+### Try it in MOS
+
+Run `cargo run`, or start the built kernel with the existing IDE disk:
 
 ```bash
-mkdir -p build
-for f in *.asm; do nasm -f elf32 "$f" -o "build/${f%.asm}.asm.o"; done
-for f in *.c; do gcc -m32 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -nostdlib -O2 -Wall -Wextra -c "$f" -o "build/${f%.c}.o"; done
-ld -m elf_i386 -z noexecstack -T linker.ld -o build/kernel.elf build/*.o
-qemu-system-x86_64 -kernel build/kernel.elf -vga std
+qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=ide -vga std
 ```
+
+1. Type `help`, then `fetch`. The logo comes from `gremlin.h`. Details move below it when space is tight. RAM is used/total from the page allocator. CPU brand comes from guest CPUID and disk size from `SYS_DISK_SECTORS` (ATA, 512-byte sectors, zero if absent).
+2. Type `bars`. Press a key to rotate the colours, then Esc to return. The demo reserves up to 1920 × 1080 pixels in its user image.
+3. Type `echo ok` to check shell input. To test VGA text fallback, boot with `-vga cirrus` instead of `-vga std`.
 
 ## Debugging
 
@@ -175,8 +189,8 @@ gdb build/kernel.elf -ex 'target remote :1234'
 - [x] Physical memory manager (Multiboot memory map, 4 KB page bitmap)
 - [x] Paging (identity map, per-space page directories)
 - [x] Kernel heap (`kmalloc` / `kfree`)
-- [ ] User mode (ring 3, TSS) with per-process address spaces
-- [ ] Process scheduling
+- [x] User mode (ring 3, TSS) with per-process address spaces
+- [x] Process scheduling
 
 ## Screenshots
 
