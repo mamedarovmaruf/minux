@@ -165,6 +165,12 @@ Linux or WSL2 is required. The build uses 32-bit ELF output, which is not availa
 sudo apt install nasm gcc binutils qemu-system-x86 cargo imagemagick fonts-dejavu-core
 ```
 
+On Fedora, install both desktop fonts before building:
+
+```bash
+sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts
+```
+
 ImageMagick (`magick` or `convert` with WebP support) scales the 1672 × 941 planet wallpaper in `assets/minuxplanet.webp` with a Lanczos filter at build time. The 1920 × 1080 crop preserves the aspect ratio and dark left edge. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
 
 The desktop draws antialiased icons, thin rounded borders, soft shadows and translucent panels without live blur. Standalone MOS keeps the original console font.

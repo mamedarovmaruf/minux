@@ -262,6 +262,16 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
     if is_stale(&object, &[image.into(), labels.into(), "src/main.rs".into()]) {
         let tool = find_first(&["magick".into(), "convert".into()])
             .ok_or("Install ImageMagick with WebP support and fonts-dejavu-core")?;
+        // ImageMagick may warn about a missing font and still exit successfully.
+        let fonts = Command::new(&tool).args(["-list", "font"]).output()
+            .map_err(|e| format!("Cannot list ImageMagick fonts: {e}"))?;
+        let list = String::from_utf8_lossy(&fonts.stdout);
+        let hint = "Fedora: sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts; Debian/Ubuntu: sudo apt install fonts-dejavu-core";
+        for font in ["DejaVu-Sans", "DejaVu-Sans-Mono"] {
+            if !list.lines().any(|line| line.trim().strip_prefix("Font:").map(str::trim) == Some(font)) {
+                return Err(format!("ImageMagick cannot find {font}. {hint}"));
+            }
+        }
         let mut cmd = Command::new(&tool);
         cmd.args([image, "-filter", "Lanczos", "-resize", "1920x1080^",
                   "-gravity", "West", "-extent", "1920x1080", "-depth", "8"]).arg(format!("rgb:{}/planet.rgb", out.display()));
@@ -291,7 +301,12 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         }
         glyphs.args(["-resize", "25%", "-depth", "8"])
             .arg(format!("gray:{}/mono.gray", out.display()));
-        run_step(log, glyphs)?;
+        run_step(log, glyphs).map_err(|e| format!("{e} rendering DejaVu-Sans-Mono. {hint}"))?;
+        let mask = fs::read(out.join("mono.gray")).map_err(|e| e.to_string())?;
+        // Space and DEL are intentionally blank. All other slots need ink.
+        if mask.len() != 96 * 128 || mask.chunks_exact(128).skip(1).take(94).any(|g| g.iter().all(|&v| v == 0)) {
+            return Err(format!("Invalid or empty DejaVu-Sans-Mono glyphs. {hint}"));
+        }
 
         let mut ld = Command::new(&tc.ld);
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
