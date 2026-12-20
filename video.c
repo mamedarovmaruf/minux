@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include "video.h"
+#include "pointer.h"
 #include "font8x16.h"
 #include "io.h"
 
@@ -327,14 +328,15 @@ void video_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
     if (x + w > vi.width)  w = vi.width - x;
     if (y + h > vi.height) h = vi.height - y;
 
+    pointer_before(x, y, w, h);
     if (vi.bytes == 4) {
         for (uint32_t r = 0; r < h; r++) {
             fill_dwords(row_ptr(y + r) + x * 4, px, w);
         }
+        pointer_refresh();
         return;
     }
 
-    
     uint8_t *first = row_ptr(y) + x * vi.bytes;
     uint32_t line[64];
     for (uint32_t done = 0; done < w; done += 64) {
@@ -345,6 +347,7 @@ void video_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t px) {
     for (uint32_t r = 1; r < h; r++) {
         video_copy(row_ptr(y + r) + x * vi.bytes, first, w * vi.bytes);
     }
+    pointer_refresh();
 }
 
 void video_clear(uint32_t px) {
@@ -364,6 +367,7 @@ void video_glyph(uint32_t x, uint32_t y, uint8_t ch, uint32_t fg, uint32_t bg,
         return;
     }
 
+    pointer_before(x, y, w, h);
     uint32_t last_gy = 0xFFFFFFFFu;
     for (uint32_t dy = 0; dy < h; dy++) {
         uint32_t gy = dy * 2 / scale2;    
@@ -380,14 +384,17 @@ void video_glyph(uint32_t x, uint32_t y, uint8_t ch, uint32_t fg, uint32_t bg,
         }
         store_pixels(row_ptr(y + dy) + x * vi.bytes, line, w);
     }
+    pointer_refresh();
 }
 
 void video_scroll(uint32_t top, uint32_t height, uint32_t shift) {
     if (!vi.graphics || shift == 0 || shift >= height || top + height > vi.height) {
         return;
     }
+    pointer_before(0, top, vi.width, height);
     uint32_t bytes = vi.width * vi.bytes;
     for (uint32_t r = 0; r < height - shift; r++) {
         video_copy(row_ptr(top + r), row_ptr(top + r + shift), bytes);
     }
+    pointer_refresh();
 }

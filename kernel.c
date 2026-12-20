@@ -1,7 +1,7 @@
 #include "terminal.h"
 #include "idt.h"
 #include "pic.h"
-#include "keyboard.h"
+#include "ps2.h"
 #include "ata.h"
 #include "fat.h"
 #include "video.h"
@@ -51,7 +51,7 @@ void kernel_main(uint32_t mb_magic, uint32_t mb_info) {
         set_color(VGA_LIGHT_GREEN, VGA_BLACK);
     }
 
-    keyboard_init();
+    ps2_init();
     pit_init(100);                   /* 100 Hz system tick */
     sched_init();                    /* this boot context becomes the idle task */
     __asm__ volatile ("sti");
@@ -85,6 +85,9 @@ void kernel_main(uint32_t mb_magic, uint32_t mb_info) {
        user program; if it dies, the idle loop below starts it again. */
     int shell = -1;
     if (paged) {
+        __asm__ volatile ("cli");
+        input_capture(0);
+        __asm__ volatile ("sti");
         shell = start_program("mos");
         if (shell < 0) {
             set_color(VGA_YELLOW, VGA_BLACK);

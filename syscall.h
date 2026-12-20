@@ -48,10 +48,12 @@ struct video_mode {
 
 enum { VIDEO_INVALID = -1, VIDEO_UNAVAILABLE = -2, VIDEO_BUSY = -3 };
 
-enum { INPUT_KEY = 1 };
+enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON };
+enum { REL_X, REL_Y };
+enum { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE };
 struct input_event {
-    uint16_t type, code;    /* Set 1 make code, bit 8 denotes E0 */
-    int32_t value;          /* key: 1 down, 0 up; future axes: signed delta */
+    uint16_t type, code;    /* Set 1 (bit 8 for E0), axis or button */
+    int32_t value;          /* key/button: 1 down, 0 up; axis: signed delta */
 };
 
 enum task_state {

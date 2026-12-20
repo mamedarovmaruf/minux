@@ -7,6 +7,7 @@
 #include "kstring.h"
 #include "terminal.h"
 #include "keyboard.h"
+#include "ps2.h"
 #include "video.h"
 #include "fat.h"
 #include "ata.h"
@@ -59,8 +60,8 @@ static int video_owner;
 void syscall_release_video(int pid) {
     if (video_owner != pid) return;
     video_owner = 0;
-    keyboard_capture(0);
     terminal_redraw();
+    input_capture(0);
 }
 
 static int present(uint32_t addr, uint32_t bytes) {
@@ -73,7 +74,7 @@ static int present(uint32_t addr, uint32_t bytes) {
         return VIDEO_INVALID;
     if (!video_owner) {
         video_owner = pid;
-        keyboard_capture(1);
+        input_capture(1);
     }
     video_present((const uint32_t *)(uintptr_t)addr);
     return 0;
@@ -137,7 +138,7 @@ uint32_t syscall_handler(struct regs *r) {
     case SYS_INPUT_EVENT:
         if (video_owner != sched_current()->pid) { ret = VIDEO_BUSY; break; }
         if (!user_range_ok(a, sizeof(struct input_event))) { ret = VIDEO_INVALID; break; }
-        ret = keyboard_event((struct input_event *)(uintptr_t)a);
+        ret = input_poll((struct input_event *)(uintptr_t)a);
         break;
     case SYS_DISK_SECTORS:
         ret = (int)ata_sector_count();
