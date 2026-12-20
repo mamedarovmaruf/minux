@@ -2,7 +2,7 @@
 
 An educational monolithic hobby kernel for x86 (32-bit), written in C and NASM.
 
-Minux boots in QEMU or on real hardware via Multiboot, detects the screen resolution and draws its console on a linear framebuffer (1920x1080 by default), sets up its own interrupt handling, reads the PS/2 keyboard and runs a small command shell called MOS.
+Minux boots in QEMU or on real hardware via Multiboot, detects the screen resolution and draws its console on a linear framebuffer (1920x1080 by default), sets up its own interrupt handling, reads the PS/2 keyboard and mouse and runs a small command shell called MOS.
 
 ## Project structure
 
@@ -20,7 +20,10 @@ minux/
 ├── video.c / video.h         Display detection (Multiboot / Bochs VBE) and framebuffer drawing
 ├── font8x16.h      8x16 bitmap font (256 glyphs, CP437 layout)
 ├── terminal.c / terminal.h   Text console on top of the framebuffer, VGA text mode as fallback
-├── keyboard.c / keyboard.h   PS/2 keyboard driver (scancode set 1)
+├── ps2.c / ps2.h   PS/2 controller, mouse packets and shared input queue
+├── keyboard.c / keyboard.h   Set 1 keyboard decoding and character input
+├── pointer.c / pointer.h     Framebuffer pointer overlay
+├── assets/bibata/  Static arrow source, conversion script and license
 ├── user/mos/       Boot shell, including fetch
 ├── user/bars/      Full-screen framebuffer and keyboard demo
 ├── multiboot.h     Multiboot info and memory map structures
@@ -42,11 +45,11 @@ minux/
    - `pic_init()` remaps the two 8259 PICs so that IRQ0-15 land on vectors 32-47 instead of colliding with CPU exceptions.
    - `idt_init()` fills the IDT: vectors 0-31 point to exception stubs, vectors 32-47 point to IRQ stubs.
    - `pmm_init()` reads the Multiboot memory map, `paging_init()` enables paging and `kheap_init()` creates the kernel heap (see Memory management below).
-   - `keyboard_init()` drains the controller buffer, registers the keyboard IRQ handler and unmasks IRQ1.
+   - `ps2_init()` installs a shared IRQ1/IRQ12 handler and enables mouse input if the device acknowledges initialization.
    - `sti` enables hardware interrupts.
 4. `kernel_main` spawns `mos` via `proc_spawn` and restarts it if it exits. The embedded ring 3 program starts in `user/mos/main.c` and calls `mos_run()` in `user/mos/mos.c`.
 
-Interrupt path: a hardware IRQ enters an `irqN` stub in `isr.asm`, which pushes a register frame and calls `irq_handler()`. The dispatcher calls the registered handler (for example `keyboard_irq()`) and sends EOI to the PIC.
+Interrupt path: a hardware IRQ enters an `irqN` stub in `isr.asm`, which pushes a register frame and calls `irq_handler()`. The dispatcher calls the registered handler (for example `ps2_irq()`) and sends EOI to the PIC.
 
 CPU exceptions take the same route through `isr_common` and `isr_handler()`, which prints a panic screen with the register dump. Page faults also print CR2.
 
@@ -88,9 +91,13 @@ Memory is set up in three layers, in this order:
 
 The `mem` command shows total and free RAM and the heap statistics.
 
-### Keyboard
+### PS/2 keyboard and mouse
 
-`keyboard.c` reads scancodes from port `0x60` in IRQ1. It supports scancode set 1, which QEMU and most BIOS emulations use by default.
+Run `cargo run` with QEMU's default PS/2 devices. Move the mouse over MOS to see the static [Bibata Modern Ice left_ptr](assets/bibata/README.md) by Abdulkaiz Khatri (ful1e5). Clicks have no effect in MOS. VGA text mode keeps its hardware text cursor only.
+
+`ps2.c` checks the controller's AUX bit before each read of port `0x60`. It routes keyboard bytes to the Set 1 decoder in `keyboard.c` and assembles three-byte mouse packets separately. A mouse timeout leaves the keyboard usable.
+
+`pointer.c` saves the pixels under the clipped arrow and restores them before moving it or updating overlapping glyphs, fills and scroll regions. The arrow stays out of the terminal cell buffer. Full-screen programs such as `bars` hide it until the console is restored.
 
 Supported: letters, digits, punctuation, Enter, Backspace, Tab, Space, Shift, Caps Lock and Ctrl (Ctrl+letter produces a control code, so Ctrl+C is `0x03`). Extended keys such as arrows have dedicated codes in `keyboard.h`.
 
@@ -103,7 +110,8 @@ See `syscall.h` for the ABI and `user/lib/ulib.h` for wrappers.
 - `SYS_VIDEO_MODE` fills a `struct video_mode` with width, height and physical bits per pixel. It and `SYS_VIDEO_PRESENT` return `VIDEO_UNAVAILABLE` in text mode.
 - `SYS_VIDEO_PRESENT(pixels, bytes)` takes exactly `width * height * 4` bytes of 4-byte-aligned, tightly packed `uint32_t` pixels in `0x00RRGGBB` format, left to right from the top row. The kernel checks the size and user pages, converts to the display format and respects the hardware pitch. No framebuffer address or mapping is exposed.
 - The first successful present claims the screen until exit, kill or a user fault. The kernel then restores the console and cursor. Invalid buffers return `VIDEO_INVALID`, competing presenters get `VIDEO_BUSY`.
-- The owner polls `SYS_INPUT_EVENT(&event)` (1 for an event, 0 if empty, negative on error). `INPUT_KEY` carries a Set 1 code (bit 8 for E0) and value 1 for press or 0 for release. Overflow drops the oldest event. Other types can reuse the signed value for pointer movement.
+- The owner polls `SYS_INPUT_EVENT(&event)` (1 for an event, 0 if empty, negative on error). `INPUT_KEY` carries a Set 1 code (bit 8 for E0) and value 1 for press or 0 for release. Overflow drops the oldest event.
+- `INPUT_REL` reports a signed delta for `REL_X` (right positive) or `REL_Y` (down positive). `INPUT_BUTTON` reports `BTN_LEFT`, `BTN_RIGHT` or `BTN_MIDDLE` with value 1 for press and 0 for release.
 
 ### MOS shell
 
@@ -165,6 +173,13 @@ qemu-system-x86_64 -kernel build/kernel.elf -drive file=disk.img,format=raw,if=i
 1. Type `help`, then `fetch`. The logo comes from `gremlin.h`. Details move below it when space is tight. RAM is used/total from the page allocator. CPU brand comes from guest CPUID and disk size from `SYS_DISK_SECTORS` (ATA, 512-byte sectors, zero if absent).
 2. Type `bars`. Press a key to rotate the colours, then Esc to return. The demo reserves up to 1920 × 1080 pixels in its user image.
 3. Type `echo ok` to check shell input. To test VGA text fallback, boot with `-vga cirrus` instead of `-vga std`.
+
+### Mouse checks in QEMU 10.0.13
+
+- With `-vga std` at 1920 × 1080, moved the pointer to all four corners and over text. Compared screenshots after returning it to the same position, including after scrolling with repeated `help` commands.
+- Typed `fetch` while moving the mouse. Checked that clicks left MOS unchanged, `bars` hid the pointer, A rotated the colours, Esc restored the pointer and `echo ok` printed `ok`.
+- With `-vga cirrus`, checked text-only MOS, `fetch`, the graphics-unavailable message and `echo ok`.
+- Separate QEMU test builds verified relative deltas and press/release events for all three buttons, and simulated a missing mouse by suppressing AUX commands at the port I/O boundary. MOS booted without a pointer and accepted `echo ok` after the timeout.
 
 ## Debugging
 

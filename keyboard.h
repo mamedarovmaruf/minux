@@ -11,10 +11,7 @@
 #define KEY_PGDN 0x87
 #define KEY_DELETE 0x88
 
-struct input_event;
-void keyboard_capture(int enabled);
-int keyboard_event(struct input_event *out);
-void keyboard_init(void);
+void keyboard_scancode(unsigned char sc);
 int keyboard_has_char(void);
 char keyboard_getchar(void);
 int keyboard_read_nowait(void);         /* -1 if empty; call with IF=0 */

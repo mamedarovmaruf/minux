@@ -1,12 +1,8 @@
 #include <stdint.h>
 #include "keyboard.h"
-#include "irq.h"
-#include "pic.h"
-#include "io.h"
+#include "ps2.h"
 #include "sched.h"
 
-#define KBD_DATA 0x60
-#define KBD_STATUS 0x64
 #define BUF_SIZE 256
 
 static const char map_normal[58] = {
@@ -34,25 +30,8 @@ static int ctrl_down = 0;
 static int caps_on = 0;
 static int extended = 0;
 
-/* IRQ1 and the syscall gate both run with interrupts disabled. */
-static struct input_event events[BUF_SIZE];
-static uint32_t event_head, event_tail;
-static int captured;
-
-void keyboard_capture(int enabled) {
-    captured = enabled;
-    event_head = event_tail = 0;
-}
-
-int keyboard_event(struct input_event *out) {
-    if (event_head == event_tail) return 0;
-    *out = events[event_tail];
-    event_tail = (event_tail + 1) % BUF_SIZE;
-    return 1;
-}
-
 static void buffer_push(char c) {
-    if (captured) return;
+    if (input_captured()) return;
     uint32_t next = (head + 1) & (BUF_SIZE - 1);
     if (next == tail) {
         return;
@@ -62,10 +41,7 @@ static void buffer_push(char c) {
     sched_wake_key();               /* let blocked readers retry */
 }
 
-static void keyboard_irq(struct regs *r) {
-    (void)r;
-    uint8_t sc = inb(KBD_DATA);
-
+void keyboard_scancode(uint8_t sc) {
     if (sc == 0xE0) {
         extended = 1;
         return;
@@ -76,14 +52,7 @@ static void keyboard_irq(struct regs *r) {
     int released = sc & 0x80;
     uint8_t code = sc & 0x7F;
 
-    if (captured) {
-        uint32_t next = (event_head + 1) % BUF_SIZE;
-        if (next == event_tail) event_tail = (event_tail + 1) % BUF_SIZE;
-        events[event_head] = (struct input_event){
-            INPUT_KEY, code | (was_extended ? 0x100 : 0), !released
-        };
-        event_head = next;
-    }
+    input_push(INPUT_KEY, code | (was_extended ? 0x100 : 0), !released);
 
     if (was_extended) {
         if (released) return;
@@ -139,14 +108,6 @@ static void keyboard_irq(struct regs *r) {
     }
 
     buffer_push(c);
-}
-
-void keyboard_init(void) {
-    while (inb(KBD_STATUS) & 1) {
-        (void)inb(KBD_DATA);
-    }
-    irq_install_handler(1, keyboard_irq);
-    pic_unmask(1);
 }
 
 int keyboard_has_char(void) {
