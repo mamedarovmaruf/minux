@@ -226,10 +226,30 @@ static int send_rect(Rect r) {
     return sys_video_rect(frame,width*height*4,r.x,r.y,r.w,r.h);
 }
 
-int present(int x, int y) {
+static void resize_pointer(int x, int y, int edges) {
+    int dx = !!(edges & (EDGE_LEFT|EDGE_RIGHT));
+    int dy = !!(edges & (EDGE_TOP|EDGE_BOTTOM));
+    if (dx && dy && (!!(edges & EDGE_LEFT) != !!(edges & EDGE_TOP))) dy = -1;
+    int length = dx && dy ? 7 : 10;
+    int wing = dx && dy ? 3 : 5;
+    for (int weight = 3; weight >= 1; weight -= 2) {
+        uint32_t color = weight == 3 ? 0x141820 : 0xffffff;
+        stroke(x-length*dx,y-length*dy,2*length*dx,2*length*dy,weight,color);
+        for (int i = -1; i <= 1; i += 2) {
+            int u = i*dx, v = i*dy;
+            stroke(x+length*u,y+length*v,wing*(-u+v),wing*(-v-u),weight,color);
+            stroke(x+length*u,y+length*v,wing*(-u-v),wing*(-v+u),weight,color);
+        }
+    }
+}
+
+int present(int x, int y, int edges) {
+    static int last_edges;
+    int hx = edges ? POINTER_SIZE/2 : POINTER_HOT_X;
+    int hy = edges ? POINTER_SIZE/2 : POINTER_HOT_Y;
     static Rect last;
-    Rect cursor = clipped((Rect){x-POINTER_HOT_X,y-POINTER_HOT_Y,POINTER_SIZE,POINTER_SIZE});
-    int moved = cursor.x != last.x || cursor.y != last.y || cursor.w != last.w || cursor.h != last.h;
+    Rect cursor = clipped((Rect){x-hx,y-hy,POINTER_SIZE,POINTER_SIZE});
+    int moved = edges != last_edges || cursor.x != last.x || cursor.y != last.y || cursor.w != last.w || cursor.h != last.h;
     int first = !last.w;
     if (!first && !count && !moved) return 0;
     if (first) damage((Rect){0,0,width,height});
@@ -247,7 +267,8 @@ int present(int x, int y) {
     uint32_t saved[POINTER_SIZE][POINTER_SIZE];
     for (int j = 0; j < cursor.h; j++)
         kmemcpy(saved[j], frame+(cursor.y+j)*width+cursor.x, cursor.w*4);
-    /* Bibata Modern Ice, composited last and clipped by pixel(). */
+    if (edges) resize_pointer(x,y,edges);
+    else /* Bibata Modern Ice, composited last and clipped by pixel(). */
     for (int j = 0; j < POINTER_SIZE; j++)
         for (int i = 0; i < POINTER_SIZE; i++) {
             uint16_t p = pointer_pixels[j][i];
@@ -263,6 +284,7 @@ int present(int x, int y) {
     }
     for (int j = 0; j < cursor.h; j++)
         kmemcpy(frame+(cursor.y+j)*width+cursor.x, saved[j], cursor.w*4);
+    last_edges = edges;
     last = cursor;
     count = 0;
     return rc;

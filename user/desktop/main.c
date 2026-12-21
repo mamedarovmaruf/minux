@@ -5,6 +5,8 @@
 enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
 enum popup { CLOSED, MENU, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS, FAILED_TASK, FAILED_MEMORY };
 static enum window focus, drag;
+static int resize_edges;
+static Rect drag_start;
 static enum popup popup;
 static Rect windows[WINDOW_COUNT], normal[WINDOW_COUNT];
 static int minimized[WINDOW_COUNT], maximized[WINDOW_COUNT];
@@ -15,7 +17,7 @@ static struct tty_screen screen;
 static struct win_update clients[MAX_TASKS];
 
 static Rect content(Rect r) {
-    return (Rect){r.x+(r.w-WIN_WIDTH)/2,r.y+40+(r.h-40-WIN_HEIGHT)/2,WIN_WIDTH,WIN_HEIGHT};
+    return (Rect){r.x+8,r.y+44,r.w-16,r.h-48};
 }
 static const uint32_t accents[] = {0x65baff, 0x9e91ff, 0xff86ac, 0xffba70, 0x54dbc0};
 
@@ -34,6 +36,18 @@ static int inside(Rect r) {
 
 static int clamp(int x, int lo, int hi) {
     return x < lo ? lo : x > hi ? hi : x;
+}
+
+static int resizable(enum window id) {
+    if (id < CLIENT) return id != NONE;
+    return clients[id-CLIENT].flags & WIN_RESIZABLE;
+}
+
+static Rect minimum_frame(enum window id) {
+    if (id == SHELL) return R(0,0,TTY_COLS*8+32,TTY_ROWS*16+66);
+    if (id == BROWSER) return R(0,0,700,448);
+    if (id == PREFS) return R(0,0,376,450);
+    return R(0,0,WIN_MIN_WIDTH+16,WIN_MIN_HEIGHT+48);
 }
 
 static int opened(enum window id) {
@@ -109,7 +123,7 @@ static void close_window(enum window id) {
     if (maximized[id]) windows[id] = normal[id];
     maximized[id] = minimized[id] = 0;
     if (focus == id) focus_window(top_visible());
-    drag = NONE;
+    if (drag == id) { drag = NONE; resize_edges = 0; }
 }
 
 static int task_count(void) {
@@ -146,7 +160,7 @@ static void sync_clients(void) {
         if (clients[i].serial != u.serial) {
             if (opened(id)) close_window(id);
             clients[i] = u;
-            int w = WIN_WIDTH+16, h = WIN_HEIGHT+48;
+            int w = u.width+16, h = u.height+48;
             /* Stagger successive groups over the available work area. */
             int cols = width/(w+16), rows = (dock().y-48)/(h+12);
             int layer = i/(cols*rows);
@@ -219,7 +233,7 @@ static void draw_window(enum window id) {
     Rect m = button(r,MINIMIZE), z = button(r,MAXIMIZE);
     if (inside(m)) box(m,9,HOVER);
     stroke(m.x+10,m.y+19,12,0,1,TEXT);
-    if (id < CLIENT) {
+    if (resizable(id)) {
         uint32_t bg = inside(z) ? HOVER : PANEL;
         if (inside(z)) box(z,9,bg);
         if (maximized[id]) {
@@ -381,6 +395,60 @@ static enum window under_pointer(void) {
     return NONE;
 }
 
+/* Only the frame is a resize handle. Leave the client and title buttons
+   available even when the pointer is close to a corner. */
+static int edges_at(enum window id) {
+    if (!resizable(id) || maximized[id]) return 0;
+    Rect r = windows[id];
+    int x = mx-r.x, y = my-r.y;
+    if (inside(content(r)) || inside(button(r,CLOSE))) return 0;
+    int h = x < 8 ? EDGE_LEFT : x >= r.w-8 ? EDGE_RIGHT : 0;
+    int v = y < 4 ? EDGE_TOP : y >= r.h-4 ? EDGE_BOTTOM : 0;
+    if (h || v) {
+        if (x < 14) h = EDGE_LEFT;
+        if (x >= r.w-14) h = EDGE_RIGHT;
+        if (y < 14) v = EDGE_TOP;
+        if (y >= r.h-14) v = EDGE_BOTTOM;
+    }
+    return h|v;
+}
+
+static int cursor_edges(void) {
+    if (popup != CLOSED) return 0;
+    return drag ? resize_edges : edges_at(under_pointer());
+}
+
+static int set_geometry(enum window id, Rect next) {
+    Rect old = windows[id];
+    if (id >= CLIENT && (next.w != old.w || next.h != old.h)) {
+        Rect area = content(next);
+        int rc = wm_resize(clients[id-CLIENT].serial,area.w,area.h);
+        if (rc < 0) {
+            if (rc == WIN_NO_MEMORY) popup = FAILED_MEMORY;
+            return 0;
+        }
+    }
+    windows[id] = next;
+    return 1;
+}
+
+/* Anchor the opposite edge and compute from the original grab point, so
+   pushing against a limit and coming back does not move the anchor. */
+static void resize_drag(void) {
+    Rect min = minimum_frame(drag);
+    int l = drag_start.x, t = drag_start.y;
+    int r = l+drag_start.w, b = t+drag_start.h;
+    int dx = mx-grab_x, dy = my-grab_y;
+    if (resize_edges & EDGE_LEFT) l = clamp(l+dx,0,r-min.w);
+    if (resize_edges & EDGE_RIGHT) r = clamp(r+dx,l+min.w,width);
+    if (resize_edges & EDGE_TOP) t = clamp(t+dy,48,b-min.h);
+    if (resize_edges & EDGE_BOTTOM) b = clamp(b+dy,t+min.h,dock().y);
+    if (!set_geometry(drag,R(l,t,r-l,b-t))) {
+        drag = NONE;
+        resize_edges = 0;
+    }
+}
+
 static void launch_quill(const char *file) {
     int pid = file ? sys_spawn_file("quill",file) : sys_spawn("quill");
     if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
@@ -419,7 +487,13 @@ static void click(void) {
     if (id != NONE) {
         raise_window(id);
         Rect r = windows[id];
-        if (inside(button(r,CLOSE))) {
+        resize_edges = edges_at(id);
+        if (resize_edges) {
+            drag = id;
+            drag_start = r;
+            grab_x = mx;
+            grab_y = my;
+        } else if (inside(button(r,CLOSE))) {
             if (id == SHELL && screen.mode != TTY_SHELL)
                 sys_tty_input(0x18);
             else if (id >= CLIENT) {
@@ -430,13 +504,12 @@ static void click(void) {
         } else if (inside(button(r,MINIMIZE))) {
             minimized[id] = 1;
             focus_window(top_visible());
-        } else if (id < CLIENT && inside(button(r,MAXIMIZE))) {
-            if (maximized[id]) windows[id] = normal[id];
-            else {
-                normal[id] = r;
-                windows[id] = R(0,48,width,dock().y-48);
+        } else if (resizable(id) && inside(button(r,MAXIMIZE))) {
+            Rect next = maximized[id] ? normal[id] : R(0,48,width,dock().y-48);
+            if (set_geometry(id,next)) {
+                if (!maximized[id]) normal[id] = r;
+                maximized[id] = !maximized[id];
             }
-            maximized[id] = !maximized[id];
         } else if (my < r.y+40 && !maximized[id]) {
             drag = id;
             grab_x = mx-r.x;
@@ -491,14 +564,18 @@ static void handle(struct input_event e) {
     if (e.type == INPUT_REL) {
         if (e.code == REL_X) mx = clamp(mx+e.value,0,width-1);
         if (e.code == REL_Y) my = clamp(my+e.value,0,height-1);
-        if (drag) {
+        if (drag && !resize_edges) {
             Rect *r = &windows[drag];
             r->x = clamp(mx-grab_x,0,width-r->w);
             r->y = clamp(my-grab_y,48,dock().y-r->h);
         }
     } else if (e.type == INPUT_BUTTON && e.code == BTN_LEFT) {
         if (e.value) click();
-        else drag = NONE;
+        else {
+            if (resize_edges) resize_drag();
+            drag = NONE;
+            resize_edges = 0;
+        }
     } else if (e.type == INPUT_CHAR) {
         if (popup != CLOSED) {
             if (e.value == 27) popup = CLOSED;
@@ -652,11 +729,13 @@ int main(void) {
     if (!ui_init()) return 1;
     mx = width/2;
     my = height/2;
-    int w = TTY_COLS*8+32, h = TTY_ROWS*16+66;
-    windows[SHELL] = R((width-w)/2,clamp((height-h)/2-20,48,dock().y-h),w,h);
-    windows[BROWSER] = R((width-700)/2,clamp((height-448)/2,48,dock().y-448),700,448);
-    windows[PREFS] = R((width-376)/2,clamp((height-450)/2,48,dock().y-450),376,450);
-    if (present(mx,my) < 0) return 1;
+    for (enum window id = SHELL; id < CLIENT; id++) {
+        Rect r = minimum_frame(id);
+        r.x = (width-r.w)/2;
+        r.y = clamp((height-r.h)/2-(id == SHELL ? 20 : 0),48,dock().y-r.h);
+        windows[id] = r;
+    }
+    if (present(mx,my,cursor_edges()) < 0) return 1;
     for (;;) {
         struct state old = snapshot();
         struct input_event e;
@@ -667,10 +746,12 @@ int main(void) {
             if (!n) break;
             handle(e);
         }
+        /* Coalesce both PS/2 axes and all moves in this batch. */
+        if (resize_edges) resize_drag();
         if (opened(SHELL)) update_tty();
         sync_clients();
         invalidate(&old);
-        if (present(mx,my) < 0) return 1;
+        if (present(mx,my,cursor_edges()) < 0) return 1;
         sys_sleep(10);
     }
 }
