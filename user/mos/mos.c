@@ -222,7 +222,7 @@ static void cmd_spawn(int argc, char **argv) {
     }
     int pid = sys_spawn(argv[1]);
     if (pid < 0) {
-        fail("spawn", "no such program or out of memory");
+        fail("spawn", pid == SPAWN_NO_TASK ? "process table full" : "no such program or out of memory");
         return;
     }
     print_string("started, pid ");

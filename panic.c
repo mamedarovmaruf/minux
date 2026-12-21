@@ -100,6 +100,8 @@ uint32_t isr_handler(struct regs *r) {
 
     /* A fault in ring 3 only kills that process, the kernel keeps running. */
     if (r->cs & 3) {
+        /* Fault diagnostics must not overwrite the desktop or its MOS TTY. */
+        if (desktop_active()) return sched_exit(r);
         set_color(VGA_LIGHT_RED, VGA_BLACK);
         print_string("\n[kernel] '");
         print_string(sched_current()->name);

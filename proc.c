@@ -49,7 +49,7 @@ int proc_spawn(const char *name) {
     int pid = sched_new_task(name, &as, h.entry, USER_STACK_TOP);
     if (pid < 0) {
         paging_space_destroy(&as);
-        return -1;
+        return pid;
     }
     return pid;
 }

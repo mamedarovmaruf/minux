@@ -9,7 +9,7 @@ enum label {
     MINUX, DESKTOP, MOS, SETTINGS, ACCENT, APPEARANCE, RESTART, POWEROFF,
     ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
     WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LIGHT, DARK,
-    FILES, APPS, NAME, BYTES, EMPTY, DISK_ERROR, USE_MINO, LABEL_COUNT
+    FILES, APPS, NAME, BYTES, EMPTY, DISK_ERROR, USE_MINO, DEMO, NO_TASK, NO_MEMORY, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -40,6 +40,7 @@ void thumbnail(Rect r, int index);
 void damage(Rect r);
 void damage_panel(Rect r);
 void compose(void);
+void draw_surface(Rect r, uint32_t serial);
 int intersects(Rect r);
 int present(int x, int y);
 void tint(Rect r, int radius, uint32_t color, unsigned opacity);

@@ -147,3 +147,20 @@ const char *fat_strerror(int err) {
         default:               return "unknown error";
     }
 }
+
+int win_open(const char *title) { return sc(SYS_WIN_OPEN,P(title),0,0,0); }
+int win_present(const uint32_t *pixels, uint32_t bytes, const struct win_rect *area) {
+    return sc(SYS_WIN_PRESENT,P(pixels),bytes,P(area),0);
+}
+int win_event(struct win_event *event) { return sc(SYS_WIN_EVENT,P(event),0,0,0); }
+int win_close(void) { return sc(SYS_WIN_CLOSE,0,0,0,0); }
+int wm_read(unsigned slot, struct win_update *update, uint32_t *pixels, uint32_t bytes) {
+    return sc(SYS_WM_READ,slot,P(update),P(pixels),bytes);
+}
+int wm_blit(uint32_t serial, uint32_t *dst, unsigned stride, const struct win_rect *area) {
+    return sc(SYS_WM_BLIT,serial,P(dst),stride,P(area));
+}
+int wm_send(uint32_t serial, const struct win_event *event) {
+    return sc(SYS_WM_SEND,serial,P(event),0,0);
+}
+int wm_close(uint32_t serial) { return sc(SYS_WM_CLOSE,serial,0,0,0); }

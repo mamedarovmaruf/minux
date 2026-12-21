@@ -455,3 +455,13 @@ void ascii_text(const char *text, int x, int cy, uint32_t color) {
                 if (mask[j*8+i]) pixel(x+i,cy-8+j,color,mask[j*8+i]);
     }
 }
+
+void draw_surface(Rect r, uint32_t serial) {
+    if (!intersects(r)) return;
+    int x = r.x < clip.x ? clip.x : r.x;
+    int end = r.x+r.w < clip.x+clip.w ? r.x+r.w : clip.x+clip.w;
+    int y = r.y < clip.y ? clip.y : r.y;
+    int bottom = r.y+r.h < clip.y+clip.h ? r.y+r.h : clip.y+clip.h;
+    struct win_rect area = {x-r.x,y-r.y,end-x,bottom-y};
+    wm_blit(serial,frame+y*width+x,width,&area);
+}

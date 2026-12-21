@@ -25,4 +25,14 @@ int      sys_poweroff(void);
 void     sys_reboot(void) __attribute__((noreturn));
 void     sys_halt(void) __attribute__((noreturn));
 
+int win_open(const char *title);
+int win_present(const uint32_t *pixels, uint32_t bytes, const struct win_rect *area);
+int win_event(struct win_event *event);
+int win_close(void);
+
+int wm_read(unsigned slot, struct win_update *update, uint32_t *pixels, uint32_t bytes);
+int wm_blit(uint32_t serial, uint32_t *dst, unsigned stride, const struct win_rect *area);
+int wm_send(uint32_t serial, const struct win_event *event);
+int wm_close(uint32_t serial);
+
 #endif
