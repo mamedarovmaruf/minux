@@ -52,7 +52,7 @@ void stroke(int x, int y, int dx, int dy, int weight, uint32_t color);
 void ascii_text(const char *text, int x, int cy, uint32_t color);
 void label(enum label id, int x, int center_y, uint32_t color);
 void centered(enum label id, Rect r, uint32_t color);
-void quill_icon(int x, int y);
+void quill_icon(int x, int y, int size);
 void terminal_icon(int x, int y, int size);
 void gear(int x, int y, uint32_t color, uint32_t bg);
 void power_icon(int x, int y, uint32_t color, uint32_t bg);

@@ -10,15 +10,17 @@ static int apps, page, count, more, error;
 static int selected = -1, last = -1;
 static uint32_t when;
 
-/* Built-in windows and installed graphical clients. */
-static const enum label programs[] = {SETTINGS, FILES, DEMO};
-
 void files_cancel_click(void) { last = -1; }
 
 void files_refresh(void) {
     files_cancel_click();
     selected = -1;
-    if (apps) return;
+    if (apps) {
+        count = app_count() - page*ROWS;
+        more = count > ROWS;
+        if (more) count = ROWS;
+        return;
+    }
     uint32_t cursor = 0;
     int seen = 0, rc;
     struct fat_entry entry;
@@ -67,10 +69,6 @@ static void size_text(uint32_t value, int right, int cy) {
     ascii_text(buf+pos,right-8*(10-pos),cy,MUTED);
 }
 
-static int rows(void) {
-    return apps ? (int)(sizeof(programs)/sizeof(programs[0])) : count;
-}
-
 void files_draw(Rect r) {
     if (!intersects(r)) return;
     box((Rect){r.x+1,r.y+40,SIDE-1,r.h-56},0,PANEL);
@@ -91,18 +89,13 @@ void files_draw(Rect r) {
         label(error ? DISK_ERROR : EMPTY,left,r.y+119,MUTED);
         return;
     }
-    for (int i = 0; i < rows(); i++) {
+    for (int i = 0; i < count; i++) {
         Rect t = row(r,i);
         if (!intersects(t)) continue;
         if (selected == i) tint(t,8,accent,55);
         int cy = t.y+19;
         if (apps) {
-            if (programs[i] == FILES) folder_icon(left+12,cy,24);
-            else if (programs[i] == DEMO) {
-                box((Rect){left+1,cy-9,22,18},3,MUTED);
-                box((Rect){left+3,cy-5,18,12},1,INK);
-            } else gear(left+12,cy,TEXT,INK);
-            label(programs[i],left+38,cy,TEXT);
+            draw_app(app_at(page*ROWS+i),left+12,cy);
         } else {
             box((Rect){left+4,cy-10,16,20},3,MUTED);
             for (int j = 0; j < 3; j++) box((Rect){left+7,cy-5+j*4,10,1},0,INK);
@@ -110,7 +103,6 @@ void files_draw(Rect r) {
             size_text(entries[i].size,right,cy);
         }
     }
-    if (apps) return;
     for (int i = 0; i < 2; i++) {
         if (!(i ? more : page)) continue;
         Rect t = arrow(r,i);
@@ -125,39 +117,40 @@ static int hit(Rect r, int x, int y) {
     return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h;
 }
 
-enum label files_click(Rect r, int x, int y, const char **file) {
+const struct app *files_click(Rect r, int x, int y, const char **file) {
     *file = 0;
     for (int i = 0; i < 2; i++) {
         if (hit(section(r,i),x,y)) {
+            if (apps != i) page = 0;
             apps = i;
             files_refresh();
             damage(r);
-            return LABEL_COUNT;
+            return 0;
         }
-        if (!apps && (i ? more : page) && hit(arrow(r,i),x,y)) {
+        if ((i ? more : page) && hit(arrow(r,i),x,y)) {
             page += i ? 1 : -1;
             files_refresh();
             damage(r);
-            return LABEL_COUNT;
+            return 0;
         }
     }
     int prior = last;
     last = -1;
     if (selected >= 0) damage(row(r,selected));
     selected = -1;
-    for (int i = 0; i < rows(); i++) {
+    for (int i = 0; i < count; i++) {
         if (!hit(row(r,i),x,y)) continue;
         selected = i;
         damage(row(r,i));
         uint32_t now = sys_uptime_ms();
         if (prior == i && now-when <= 450) {
-            if (apps) return programs[i];
+            if (apps) return app_at(page*ROWS+i);
             const char *name = entries[i].name;
             int len = kstrlen(name);
             if (len > 4 && name[len-4] == '.' &&
                 (name[len-3]|32) == 't' && (name[len-2]|32) == 'x' && (name[len-1]|32) == 't') {
                 *file = name;
-                return QUILL;
+                return find_app("quill");
             }
         } else {
             last = i;
@@ -165,5 +158,5 @@ enum label files_click(Rect r, int x, int y, const char **file) {
         }
         break;
     }
-    return LABEL_COUNT;
+    return 0;
 }
