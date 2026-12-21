@@ -16,8 +16,8 @@ struct Area {
     h: u32,
 }
 extern "C" {
-    fn win_open(title: *const u8) -> i32;
-    fn win_present(pixels: *const u32, bytes: usize, area: *const Area) -> i32;
+    fn win_open_resizable(title: *const u8) -> i32;
+    fn win_present_tile(pixels: *const u32, bytes: usize, area: *const Area) -> i32;
     fn win_event(event: *mut Raw) -> i32;
     fn win_close() -> i32;
     fn sys_launch_file(out: *mut u8) -> i32;
@@ -118,20 +118,16 @@ const BUTTON: u16 = 3;
 const POINTER: u16 = 5;
 const CLOSE: u16 = 6;
 const BLUR: u16 = 7;
+const RESIZE: u16 = 8;
+const WIN_STALE: i32 = -3;
 #[no_mangle]
 pub extern "C" fn main() -> i32 {
-    let (w, h) = (WIDTH, HEIGHT);
-    let area = Area {
-        x: 0,
-        y: 0,
-        w: w as u32,
-        h: h as u32,
-    };
+    let (mut w, mut h) = (WIDTH, HEIGHT);
     let mut launch = [0u8; 13];
     if unsafe { sys_launch_file(launch.as_mut_ptr()) } < 0 || !launch.is_ascii() {
         return 1;
     }
-    if unsafe { win_open(b"Quill\0".as_ptr()) } < 0 {
+    if unsafe { win_open_resizable(b"Quill\0".as_ptr()) } < 0 {
         return 1;
     }
     // Single task, no re-entry. Keep all large objects off the 16 KiB stack.
@@ -141,12 +137,6 @@ pub extern "C" fn main() -> i32 {
             &mut *(&raw mut TMP),
             &mut *(&raw mut FRAME),
         )
-    };
-    let mut b = Surface {
-        pixels: &mut pixels[..w * h],
-        width: w,
-        height: h,
-        stride: w,
     };
     ed.resize(w, h);
     let mut file = [0; 13];
@@ -170,38 +160,62 @@ pub extern "C" fn main() -> i32 {
     let mut repaint = true;
     loop {
         if repaint {
-            ed.draw(
-                &mut b,
-                if file[0] == 0 {
+            // Reuse the initial 336 KiB buffer even when maximized.
+            let mut top = 0;
+            while top < h {
+                let rows = (pixels.len() / w).min(h - top);
+                let mut b = Surface {
+                    pixels: &mut pixels[..rows * w],
+                    width: w,
+                    height: rows,
+                    stride: w,
+                };
+                let title = if file[0] == 0 {
                     "Новый"
                 } else {
                     name(&file)
-                },
-                if msg.is_empty() {
-                    "Ctrl+O Открыть   Ctrl+S Сохранить"
-                } else {
+                };
+                let status = if !msg.is_empty() {
                     msg
-                },
-            );
-            b.label(308, 10, if ru { "F2 RU" } else { "F2 EN" }, 0xff783b);
-            if opening || saving {
-                b.rect(0, 0, w, 40, 0x29354a);
-                b.label(
-                    10,
-                    10,
-                    if saving {
-                        "Создать 8.3"
+                } else if w < 360 {
+                    "Ctrl+O Открыть  Ctrl+S Запись"
+                } else {
+                    "Ctrl+O Открыть   Ctrl+S Сохранить"
+                };
+                ed.draw_strip(&mut b, top, h, title, status);
+                // At 1920 px the first strip still holds 44 rows, including the full bar.
+                if top == 0 {
+                    if opening || saving {
+                        b.rect(0, 0, w, 40, 0x29354a);
+                        b.label(
+                            8,
+                            10,
+                            if saving {
+                                "Создать 8.3"
+                            } else {
+                                "Открыть 8.3"
+                            },
+                            0xffffff,
+                        );
+                        b.label(128, 10, name(&draft), 0xff9955);
+                        b.rect(129 + 10 * name(&draft).len(), 10, 2, 20, 0xff9955);
+                        b.label(w - 60, 10, "Enter", 0xffffff);
                     } else {
-                        "Открыть 8.3"
-                    },
-                    0xffffff,
-                );
-                b.label(143, 10, name(&draft), 0xff9955);
-                b.rect(144 + 10 * name(&draft).len(), 10, 2, 20, 0xff9955);
-                b.label(301, 10, "Enter", 0xffffff);
-            }
-            if unsafe { win_present(b.pixels.as_ptr(), w * h * 4, &area) } < 0 {
-                exit(1)
+                        b.label(w - 60, 10, if ru { "F2 RU" } else { "F2 EN" }, 0xff783b);
+                    }
+                }
+                let area = Area {
+                    x: 0,
+                    y: top as u32,
+                    w: w as u32,
+                    h: rows as u32,
+                };
+                match unsafe { win_present_tile(b.pixels.as_ptr(), rows * w * 4, &area) } {
+                    // win_event prioritizes the latest resize over queued input.
+                    WIN_STALE => break,
+                    rc if rc < 0 => exit(1),
+                    _ => top += rows,
+                }
             }
             repaint = false;
         }
@@ -227,6 +241,13 @@ pub extern "C" fn main() -> i32 {
             let down = r.value != 0;
             let (x, y) = (r.x as usize, r.y as usize);
             let ev = match r.kind {
+                RESIZE => {
+                    // Relayout the same editor without changing its document or input state.
+                    (w, h) = (x, y);
+                    ed.resize(w, h);
+                    repaint = true;
+                    continue;
+                }
                 CLOSE => {
                     if quit || !ed.dirty() {
                         exit(0)
@@ -235,7 +256,7 @@ pub extern "C" fn main() -> i32 {
                     saving = false;
                     quit = true;
                     repaint = true;
-                    msg = "Ещё раз × — закрыть без сохранения";
+                    msg = "Повтор ×: выйти без сохранения";
                     continue;
                 }
                 BLUR => {
@@ -337,7 +358,7 @@ pub extern "C" fn main() -> i32 {
                             exit(0)
                         }
                         quit = true;
-                        msg = "Esc ещё раз — выйти без сохранения";
+                        msg = "Повтор Esc: выйти без записи";
                         continue;
                     }
                     quit = false;

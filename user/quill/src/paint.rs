@@ -20,6 +20,38 @@ impl Surface<'_> {
             self.pixels[p..p + w.min(self.width - x)].fill(c)
         }
     }
+    pub fn label(&mut self, x: usize, y: usize, s: &str, color: u32) {
+        Strip {
+            surface: self,
+            top: 0,
+        }
+        .label(x, y, s, color)
+    }
+    pub fn pointer(&mut self, x: usize, y: usize) {
+        for j in 0..17 {
+            let w = if j < 12 { 1 + j * 3 / 4 } else { 17 - j };
+            self.rect(x, y + j, w + 2, 1, 0);
+            if j > 0 {
+                self.rect(x + 1, y + j, w, 1, 0xffffff)
+            }
+        }
+    }
+}
+
+// Drawing coordinates stay relative to the whole client. Only the pixel
+// writes are translated, including glyphs split across adjacent strips.
+struct Strip<'a, 'b> {
+    surface: &'a mut Surface<'b>,
+    top: usize,
+}
+impl Strip<'_, '_> {
+    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: u32) {
+        let start = y.max(self.top);
+        let end = (y + h).min(self.top + self.surface.height);
+        if start < end {
+            self.surface.rect(x, start - self.top, w, end - start, c)
+        }
+    }
     fn glyph(&mut self, x: usize, y: usize, ch: char, fg: u32) {
         let n = ch as usize;
         let id = match n {
@@ -31,20 +63,23 @@ impl Surface<'_> {
             _ => 592,
         };
         let mask = &include_bytes!("font.raw")[id * 200..][..200];
-        for j in 0..20.min(self.height.saturating_sub(y)) {
-            for i in 0..10.min(self.width.saturating_sub(x)) {
+        for j in
+            self.top.saturating_sub(y)..20.min((self.top + self.surface.height).saturating_sub(y))
+        {
+            for i in 0..10.min(self.surface.width.saturating_sub(x)) {
                 let a = mask[j * 10 + i] as u32;
                 if a == 0 {
                     continue;
                 }
-                let pixel = &mut self.pixels[(j + y) * self.stride + x + i];
+                let pixel =
+                    &mut self.surface.pixels[(j + y - self.top) * self.surface.stride + x + i];
                 let mix = |m: u32| (((fg & m) * a + (*pixel & m) * (256 - a)) >> 8) & m;
                 *pixel = mix(0xff00ff) | mix(0xff00);
             }
         }
     }
     pub fn label(&mut self, x: usize, y: usize, s: &str, color: u32) {
-        for (i, c) in s.chars().take(self.width / W).enumerate() {
+        for (i, c) in s.chars().take(self.surface.width / W).enumerate() {
             self.glyph(x + i * W, y, c, color)
         }
     }
@@ -58,27 +93,31 @@ impl Surface<'_> {
             }
         }
     }
-    pub fn pointer(&mut self, x: usize, y: usize) {
-        for j in 0..17 {
-            let w = if j < 12 { 1 + j * 3 / 4 } else { 17 - j };
-            self.rect(x, y + j, w + 2, 1, 0);
-            if j > 0 {
-                self.rect(x + 1, y + j, w, 1, 0xffffff)
-            }
-        }
-    }
 }
 impl<const N: usize> Editor<N> {
     pub fn draw(&self, b: &mut Surface, name: &str, status: &str) {
-        let (w, h) = (b.width, b.height);
-        assert!(b.stride >= w && b.stride.checked_mul(h).is_some_and(|n| n <= b.pixels.len()));
+        self.draw_strip(b, 0, b.height, name, status);
+    }
+    /// Render a full-width strip at pixel offset top in a client of height h.
+    pub fn draw_strip(&self, b: &mut Surface, top: usize, h: usize, name: &str, status: &str) {
+        let w = b.width;
+        assert!(top <= h && b.height <= h - top);
+        let bottom = top + b.height;
+        assert!(
+            b.stride >= w
+                && b.stride
+                    .checked_mul(b.height)
+                    .is_some_and(|n| n <= b.pixels.len())
+        );
+        let mut b = Strip { surface: b, top };
         b.rect(0, 0, w, h, BG);
         b.rect(0, 0, w, 40, BAR);
         b.rect(0, 0, 5, 40, HOT);
         b.label(18, 10, "</> QUILL", HOT);
-        b.label(138, 10, name, INK);
+        let file_x = if w < 360 { 116 } else { 138 };
+        b.label(file_x, 10, name, INK);
         if self.dirty {
-            b.label(144 + name.chars().count() * W, 10, "*", HOT)
+            b.label(file_x + 4 + name.chars().count() * W, 10, "*", HOT)
         }
         let (row, col) = self.position();
         let selection = self.selection();
@@ -87,8 +126,11 @@ impl<const N: usize> Editor<N> {
             if r >= self.top + self.rows {
                 break;
             }
-            if r >= self.top {
-                let y = Y + (r - self.top) * H;
+            let y = Y + r.saturating_sub(self.top) * H;
+            if y >= bottom {
+                break;
+            }
+            if r >= self.top && y + H > top {
                 if r == row {
                     b.rect(X - 5, y, w.saturating_sub(X + 9), H, 0x1e232c)
                 }
