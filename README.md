@@ -125,7 +125,7 @@ Click MOS on the left or in the bottom dock. Drag a title bar to move a window. 
 
 Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
 
-Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start Window demo. Double-click a .TXT file to open it in a separate Quill process.
+Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start a registered window application. Double-click a .TXT file to open it in a separate Quill process.
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
@@ -147,6 +147,15 @@ Ctrl+Up/Down or the right scrollbar. The current input API has no wheel
 event. Esc or × asks for a second press before discarding changes.
 Documents must be valid UTF-8 up to 64 KiB. Unsupported glyphs appear
 as squares. Each window has its own buffer, even for the same path.
+
+### Registering an application
+
+The build discovers programs in `user/<id>/`. Register the directory name
+once in [programs.h](programs.h). A `WINDOW(example, "Example", GENERIC)`
+entry links the executable into the kernel program table and adds it to
+Files → Applications. Use a short ASCII title and an existing icon (QUILL)
+or GENERIC. Use `PROGRAM(id)` for non-window programs. Listing applications
+does not start any processes or inspect guest file extensions.
 
 ### Process windows (32-bit x86)
 

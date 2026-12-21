@@ -377,7 +377,7 @@ void compose(void) {
     centered(MOS,R(20,148,104,30),0x19191c);
     centered(MOS,R(20,147,104,30),0xffffff);
     if (inside(QUILL_ICON)) tint(QUILL_ICON,18,0x709ad1,44);
-    quill_icon(296,110);
+    quill_icon(296,110,66);
     centered(QUILL,R(244,148,104,30),0x19191c);
     centered(QUILL,R(244,147,104,30),0xffffff);
     if (inside(FILE_ICON)) tint(FILE_ICON,18,0x709ad1,44);
@@ -449,8 +449,11 @@ static void resize_drag(void) {
     }
 }
 
-static void launch_quill(const char *file) {
-    int pid = file ? sys_spawn_file("quill",file) : sys_spawn("quill");
+static void launch_app(const struct app *app, const char *file) {
+    if (!app) return;
+    if (app->builtin == SETTINGS) { activate(PREFS); return; }
+    if (app->builtin == FILES) { files_reset(); activate(BROWSER); return; }
+    int pid = file ? sys_spawn_file(app->program,file) : sys_spawn(app->program);
     if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
 }
 
@@ -516,14 +519,8 @@ static void click(void) {
             grab_y = my-r.y;
         } else if (id == BROWSER) {
             const char *file;
-            enum label app = files_click(r,mx,my,&file);
-            if (app == QUILL) launch_quill(file);
-            if (app == DEMO) {
-                int pid = sys_spawn("windemo");
-                if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
-            }
-            if (app == SETTINGS) activate(PREFS);
-            if (app == FILES) { files_reset(); activate(BROWSER); }
+            const struct app *app = files_click(r,mx,my,&file);
+            launch_app(app,file);
         } else if (id == PREFS) {
             for (int i = 0; i < 2; i++) if (inside(theme_button(i))) {
                 choose_theme(i);
@@ -538,7 +535,7 @@ static void click(void) {
         }
     } else if (inside(ICON)) activate(SHELL);
     else if (inside(FILE_ICON)) activate(BROWSER);
-    else if (inside(QUILL_ICON)) launch_quill(0);
+    else if (inside(QUILL_ICON)) launch_app(find_app("quill"),0);
 }
 
 static void handle(struct input_event e) {

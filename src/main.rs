@@ -324,7 +324,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         fs::write(out.join("thumbs.rgb"), thumbs).map_err(|e| e.to_string())?;
 
         // Strip the transparent margin before scaling the same artwork for each surface.
-        for (app, size) in [("mos",24), ("mos",42), ("mos",66), ("quill",66)] {
+        for (app, size) in [("mos",24), ("mos",42), ("mos",66), ("quill",24), ("quill",42), ("quill",66)] {
             let mut icon = Command::new(&tool);
             icon.arg(format!("assets/{app}.webp")).args(["-trim", "+repage", "-filter", "Lanczos", "-resize"])
                 .arg(format!("{size}x{size}")).args(["-background", "none", "-gravity", "center", "-extent"])
@@ -368,7 +368,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
                                   "-o", "desktop_assets.o", "wall0.bin", "wall1.bin", "wall2.bin",
                                   "wall3.bin", "thumbs.rgb", "labels.gray", "mono.gray",
-                                  "mos24.rgba", "mos42.rgba", "mos66.rgba", "quill66.rgba"]);
+                                  "mos24.rgba", "mos42.rgba", "mos66.rgba",
+                                  "quill24.rgba", "quill42.rgba", "quill66.rgba"]);
         run_step(log, ld)?;
     }
     Ok(object)

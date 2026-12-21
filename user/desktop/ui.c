@@ -401,9 +401,11 @@ static void app_icon(int x, int y, int size, const uint8_t *p) {
             if (p[3]) pixel(x+i,y+j,rgb(p),p[3]);
 }
 
-void quill_icon(int x, int y) {
-    extern const uint8_t _binary_quill66_rgba_start[];
-    app_icon(x,y,66,_binary_quill66_rgba_start);
+void quill_icon(int x, int y, int size) {
+    extern const uint8_t _binary_quill24_rgba_start[], _binary_quill42_rgba_start[], _binary_quill66_rgba_start[];
+    const uint8_t *p = size == 24 ? _binary_quill24_rgba_start :
+                       size == 42 ? _binary_quill42_rgba_start : _binary_quill66_rgba_start;
+    app_icon(x,y,size,p);
 }
 
 void terminal_icon(int x, int y, int size) {
