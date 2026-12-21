@@ -38,6 +38,7 @@ int main(void) {
         int n = win_event(&e);
         if (n < 0) return 0; /* closed by the desktop */
         if (!n) { sys_sleep(10); continue; }
+        if (e.input.type == INPUT_CLOSE) return win_close();
         if (e.input.type == INPUT_CHAR) {
             int c = e.input.value;
             if (c == 27) return win_close();

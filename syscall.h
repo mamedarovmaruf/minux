@@ -45,7 +45,8 @@ enum {
     SYS_VIDEO_RECT,
     SYS_TTY_MODE,
     SYS_WIN_OPEN, SYS_WIN_PRESENT, SYS_WIN_EVENT, SYS_WIN_CLOSE,
-    SYS_WM_READ, SYS_WM_SEND, SYS_WM_CLOSE, SYS_WM_BLIT
+    SYS_WM_READ, SYS_WM_SEND, SYS_WM_CLOSE, SYS_WM_BLIT,
+    SYS_SPAWN_FILE, SYS_LAUNCH_FILE
 };
 
 /* Present exactly width * height packed 0x00RRGGBB words, top row first.
@@ -65,7 +66,7 @@ struct tty_screen {
     uint32_t row, col, mode;
 };
 
-enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR, INPUT_POINTER };
+enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR, INPUT_POINTER, INPUT_CLOSE, INPUT_BLUR };
 enum { REL_X, REL_Y };
 enum { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE };
 struct input_event {
@@ -100,6 +101,7 @@ enum task_state {
     TASK_RUNNING                        /* only reported by SYS_PS */
 };
 
+#define LAUNCH_FILE_SIZE 13 /* FAT 8.3 and terminator */
 #define TASK_NAME_MAX 16
 
 struct psinfo {

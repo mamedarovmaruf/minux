@@ -205,7 +205,8 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
         struct win_event e = *(const struct win_event *)b;
         if (e.input.type == INPUT_POINTER || e.input.type == INPUT_BUTTON) {
             if ((unsigned)e.x >= WIN_WIDTH || (unsigned)e.y >= WIN_HEIGHT) return -1;
-        } else if (e.input.type != INPUT_KEY && e.input.type != INPUT_CHAR) return -1;
+        } else if (e.input.type != INPUT_KEY && e.input.type != INPUT_CHAR &&
+                   e.input.type != INPUT_CLOSE && e.input.type != INPUT_BLUR) return -1;
         unsigned prev = (w->head+WIN_QUEUE-1)%WIN_QUEUE;
         if (e.input.type == INPUT_POINTER && w->head != w->tail &&
             w->events[prev].input.type == INPUT_POINTER) {
@@ -406,6 +407,17 @@ uint32_t syscall_handler(struct regs *r) {
         return sched_yield(r);
     case SYS_UPTIME:
         ret = (int)pit_uptime_ms();
+        break;
+    case SYS_SPAWN_FILE: {
+        int n = user_str_len(b, LAUNCH_FILE_SIZE);
+        if (n < 1 || user_str_len(a, TASK_NAME_MAX) < 1) { ret = -1; break; }
+        ret = proc_spawn((const char *)a);
+        if (ret > 0) sched_set_launch_file(ret, (const char *)b, n+1);
+        break;
+    }
+    case SYS_LAUNCH_FILE:
+        if (!user_range_ok(a, LAUNCH_FILE_SIZE)) { ret = -1; break; }
+        kmemcpy((void *)a, sched_current()->launch_file, LAUNCH_FILE_SIZE);
         break;
     case SYS_SPAWN:
         ret = user_str_len(a, TASK_NAME_MAX) < 0 ? -1 : proc_spawn((const char *)(uintptr_t)a);

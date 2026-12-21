@@ -13,12 +13,14 @@ struct task {
     int          pid;
     int          state;             /* enum task_state */
     char         name[TASK_NAME_MAX];
+    char         launch_file[LAUNCH_FILE_SIZE];
     uint32_t     esp;               /* saved kernel esp, points at a struct regs */
     uint8_t     *kstack;            /* kernel stack (kmalloc), 0 for idle */
     addrspace_t  as;
     uint32_t     wake_tick;
 };
 
+void sched_set_launch_file(int pid, const char *file, unsigned bytes);
 void sched_init(void);              /* the boot context becomes the idle task */
 
 /* All of these return the kernel stack to resume on. */

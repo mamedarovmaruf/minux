@@ -25,6 +25,12 @@ void sys_exit(int code) {
 void sys_sleep(uint32_t ms)       { sc(SYS_SLEEP, ms, 0, 0, 0); }
 void sys_yield(void)              { sc(SYS_YIELD, 0, 0, 0, 0); }
 uint32_t sys_uptime_ms(void)      { return (uint32_t)sc(SYS_UPTIME, 0, 0, 0, 0); }
+int sys_spawn_file(const char *app, const char *file) {
+    return sc(SYS_SPAWN_FILE, P(app), P(file), 0, 0);
+}
+int sys_launch_file(char out[LAUNCH_FILE_SIZE]) {
+    return sc(SYS_LAUNCH_FILE, P(out), 0, 0, 0);
+}
 int sys_spawn(const char *name)   { return sc(SYS_SPAWN, P(name), 0, 0, 0); }
 int sys_kill(int pid)             { return sc(SYS_KILL, (uint32_t)pid, 0, 0, 0); }
 int sys_ps(struct psinfo *out, int max) { return sc(SYS_PS, P(out), (uint32_t)max, 0, 0); }

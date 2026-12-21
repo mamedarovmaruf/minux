@@ -149,9 +149,22 @@ int sched_new_task(const char *name, const addrspace_t *as, uint32_t entry, uint
     t->kstack    = stack;
     t->as        = *as;
     t->wake_tick = 0;
+    kmemset(t->launch_file, 0, sizeof(t->launch_file));
     copy_name(t->name, name);
     t->state     = TASK_READY;      /* last: the timer may run any time */
     return t->pid;
+}
+
+/* SYS_SPAWN_FILE runs with IRQs disabled until the interrupt return.
+   The new task cannot run between proc_spawn and this bounded copy. */
+void sched_set_launch_file(int pid, const char *file, unsigned bytes) {
+    for (int i = 1; i < MAX_TASKS; i++) {
+        struct task *t = &tasks[i];
+        if (t->pid == pid && t->state == TASK_READY && bytes <= sizeof(t->launch_file)) {
+            kmemcpy(t->launch_file, file, bytes);
+            return;
+        }
+    }
 }
 
 int sched_kill(int pid) {

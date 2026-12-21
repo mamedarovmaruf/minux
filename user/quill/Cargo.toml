@@ -1,0 +1,11 @@
+[package]
+name = "quill"
+edition = "2021"
+version = "0.1.0"
+[profile.release]
+panic="abort"
+opt-level="s"
+lto=true
+codegen-units=1
+[features]
+minux=[]
