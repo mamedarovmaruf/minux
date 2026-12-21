@@ -43,7 +43,9 @@ enum {
     SYS_TTY_INPUT,
     SYS_POWEROFF,
     SYS_VIDEO_RECT,
-    SYS_TTY_MODE
+    SYS_TTY_MODE,
+    SYS_WIN_OPEN, SYS_WIN_PRESENT, SYS_WIN_EVENT, SYS_WIN_CLOSE,
+    SYS_WM_READ, SYS_WM_SEND, SYS_WM_CLOSE
 };
 
 /* Present exactly width * height packed 0x00RRGGBB words, top row first.
@@ -63,12 +65,31 @@ struct tty_screen {
     uint32_t row, col, mode;
 };
 
-enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR };
+enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR, INPUT_POINTER };
 enum { REL_X, REL_Y };
 enum { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE };
 struct input_event {
     uint16_t type, code;    /* Set 1 (bit 8 for E0), axis or button */
     int32_t value;          /* key/button: 1 down, 0 up; axis: signed delta */
+};
+
+#define WIN_SLOTS 2
+#define WIN_WIDTH 384
+#define WIN_HEIGHT 224
+#define WIN_PIXELS (WIN_WIDTH * WIN_HEIGHT)
+#define WIN_TITLE 24
+
+struct win_rect { uint32_t x, y, w, h; };
+struct win_event {
+    struct input_event input;
+    int32_t x, y; /* local pointer position, -1 for keyboard */
+};
+
+/* Compositor only. Serial changes even if the same process reopens. */
+struct win_update {
+    uint32_t serial;
+    char title[WIN_TITLE];
+    struct win_rect dirty;
 };
 
 enum task_state {
@@ -84,6 +105,7 @@ struct psinfo {
     char     name[TASK_NAME_MAX];
 };
 
+int desktop_active(void);
 void syscall_release_video(int pid);
 struct regs;
 uint32_t syscall_handler(struct regs *r);       /* kernel side, called from isr_handler */

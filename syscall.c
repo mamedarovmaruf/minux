@@ -71,7 +71,129 @@ static int video_owner, tty_pid, tty_active;
 static uint8_t tty_keys[128];
 static unsigned tty_head, tty_tail;
 
+/* Syscalls and task teardown run with interrupts disabled. Never keep
+   a user pointer across a context switch. */
+#define WIN_QUEUE 64
+struct client {
+    int pid;
+    struct win_update update;
+    uint32_t pixels[WIN_PIXELS];
+    struct win_event events[WIN_QUEUE];
+    unsigned head, tail;
+};
+static struct client clients[WIN_SLOTS];
+static uint32_t serial;
+static int compositor;
+
+static struct client *client_for(int pid) {
+    for (unsigned i = 0; i < WIN_SLOTS; i++)
+        if (clients[i].pid == pid) return &clients[i];
+    return 0;
+}
+
+static void copy_area(uint32_t *dst, const uint32_t *src, struct win_rect r) {
+    for (unsigned y = r.y; y < r.y+r.h; y++) {
+        unsigned offset = y*WIN_WIDTH+r.x;
+        kmemcpy(dst+offset,src+offset,r.w*4);
+    }
+}
+
+static void include_area(struct win_rect *d, struct win_rect r) {
+    if (!d->w) { *d = r; return; }
+    unsigned right = d->x+d->w, bottom = d->y+d->h;
+    if (r.x < d->x) d->x = r.x;
+    if (r.y < d->y) d->y = r.y;
+    d->w = (right > r.x+r.w ? right : r.x+r.w) - d->x;
+    d->h = (bottom > r.y+r.h ? bottom : r.y+r.h) - d->y;
+}
+
+static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    if (!compositor) return -1;
+    struct client *w = client_for(pid);
+    if (op == SYS_WIN_OPEN) {
+        int n = user_str_len(a,WIN_TITLE);
+        if (w || pid == compositor || pid == tty_pid || n < 1) return -1;
+        const char *title = (const char *)a;
+        for (int i = 0; i < n; i++)
+            if (title[i] < 32 || title[i] > 126) return -1;
+        w = client_for(0);
+        if (!w) return -1;
+        kmemset(w,0,sizeof(*w));
+        w->pid = pid;
+        if (++serial == 0) ++serial;
+        w->update.serial = serial;
+        kmemcpy(w->update.title,title,n+1);
+        w->update.dirty = (struct win_rect){0,0,WIN_WIDTH,WIN_HEIGHT};
+        return 0;
+    }
+    if (op == SYS_WIN_CLOSE) {
+        if (!w) return -1;
+        w->pid = 0;
+        return 0;
+    }
+    if (op == SYS_WIN_PRESENT) {
+        if (!w || (a & 3) || b != sizeof(w->pixels) || !user_range_ok(a,b) ||
+            !user_range_ok(c,sizeof(struct win_rect))) return -1;
+        struct win_rect r = *(const struct win_rect *)c;
+        if (!r.w || !r.h || r.x >= WIN_WIDTH || r.y >= WIN_HEIGHT ||
+            r.w > WIN_WIDTH-r.x || r.h > WIN_HEIGHT-r.y) return -1;
+        copy_area(w->pixels,(const uint32_t *)a,r);
+        include_area(&w->update.dirty,r);
+        return 0;
+    }
+    if (op == SYS_WIN_EVENT) {
+        if (!w || !user_range_ok(a,sizeof(struct win_event))) return -1;
+        if (w->head == w->tail) return 0;
+        *(struct win_event *)a = w->events[w->tail];
+        w->tail = (w->tail+1)%WIN_QUEUE;
+        return 1;
+    }
+    if (pid != compositor) return -1;
+    if (op == SYS_WM_READ) {
+        if (a >= WIN_SLOTS) return -1;
+        w = &clients[a];
+        if (!w->pid) return 0;
+        if (!w->update.dirty.w) return 1;
+        if (!user_range_ok(b,sizeof(w->update)) || (c & 3) ||
+            d != sizeof(w->pixels) || !user_range_ok(c,d)) return -1;
+        copy_area((uint32_t *)c,w->pixels,w->update.dirty);
+        kmemcpy((void *)b,&w->update,sizeof(w->update));
+        w->update.dirty.w = 0;
+        return 2;
+    }
+    for (unsigned i = 0; i < WIN_SLOTS; i++) {
+        w = &clients[i];
+        if (!w->pid || w->update.serial != a) continue;
+        if (op == SYS_WM_CLOSE) { w->pid = 0; return 0; }
+        if (op != SYS_WM_SEND || !user_range_ok(b,sizeof(struct win_event))) return -1;
+        struct win_event e = *(const struct win_event *)b;
+        if (e.input.type == INPUT_POINTER || e.input.type == INPUT_BUTTON) {
+            if ((unsigned)e.x >= WIN_WIDTH || (unsigned)e.y >= WIN_HEIGHT) return -1;
+        } else if (e.input.type != INPUT_KEY && e.input.type != INPUT_CHAR) return -1;
+        unsigned prev = (w->head+WIN_QUEUE-1)%WIN_QUEUE;
+        if (e.input.type == INPUT_POINTER && w->head != w->tail &&
+            w->events[prev].input.type == INPUT_POINTER) {
+            w->events[prev] = e;
+            return 0;
+        }
+        unsigned next = (w->head+1)%WIN_QUEUE;
+        if (next == w->tail) w->tail = (w->tail+1)%WIN_QUEUE;
+        w->events[w->head] = e;
+        w->head = next;
+        return 0;
+    }
+    return -1;
+}
+
+int desktop_active(void) { return compositor != 0; }
+
 void syscall_release_video(int pid) {
+    struct client *w = client_for(pid);
+    if (w) w->pid = 0;
+    if (pid == compositor) {
+        compositor = 0;
+        for (unsigned i = 0; i < WIN_SLOTS; i++) clients[i].pid = 0;
+    }
     if (pid == tty_pid) tty_pid = 0;
     if (video_owner != pid) return;
     video_owner = 0;
@@ -92,6 +214,7 @@ static int present(uint32_t addr, uint32_t bytes) {
         return VIDEO_INVALID;
     if (!video_owner) {
         video_owner = pid;
+        if (!kstrcmp(sched_current()->name,"desktop")) compositor = pid;
         input_capture(1);
     }
     video_present((const uint32_t *)(uintptr_t)addr);
@@ -111,6 +234,10 @@ uint32_t syscall_handler(struct regs *r) {
     }
 
     switch (r->eax) {
+    case SYS_WIN_OPEN: case SYS_WIN_PRESENT: case SYS_WIN_EVENT: case SYS_WIN_CLOSE:
+    case SYS_WM_READ: case SYS_WM_SEND: case SYS_WM_CLOSE:
+        ret = window_call(pid,r->eax,a,b,c,d);
+        break;
     case SYS_EXIT:
         return sched_exit(r);
 
@@ -223,13 +350,14 @@ uint32_t syscall_handler(struct regs *r) {
             tty_tail = (tty_tail + 1) % sizeof(tty_keys);
             break;
         }
+        if (compositor) { ret = -1; break; }
         int ch = keyboard_read_nowait();
         if (ch < 0) return sched_wait_key(r);
         ret = ch;
         break;
     }
     case SYS_HAS_CHAR:
-        ret = pid == tty_pid ? tty_head != tty_tail : keyboard_has_char();
+        ret = pid == tty_pid ? tty_head != tty_tail : !compositor && keyboard_has_char();
         break;
 
     /* time and tasks */
@@ -247,9 +375,11 @@ uint32_t syscall_handler(struct regs *r) {
         ret = user_str_len(a, TASK_NAME_MAX) < 0 ? -1 : proc_spawn((const char *)(uintptr_t)a);
         break;
     case SYS_KILL:
-        /* A console cannot kill its own presenter while running on the
-           console stack. The presenter tears it down on exit. */
-        ret = pid == tty_pid && (int)a == video_owner ? -1 : sched_kill((int)a);
+        /* Keep MOS process management, but clients cannot kill the desktop
+           or other clients. The desktop itself owns console teardown. */
+        if (compositor && ((int)a == compositor || (pid != compositor && pid != tty_pid)))
+            ret = -1;
+        else ret = sched_kill((int)a);
         break;
     case SYS_PS:
         if (b == 0 || b > MAX_TASKS || !user_range_ok(a, b * sizeof(struct psinfo))) { ret = -1; break; }

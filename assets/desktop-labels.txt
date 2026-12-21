@@ -27,3 +27,4 @@ Above the Clouds
 Нет файлов
 Диск недоступен
 Откройте в MOS командой mino
+Window demo

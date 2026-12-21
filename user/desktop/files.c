@@ -10,8 +10,8 @@ static int apps, page, count, more, error, hint;
 static int selected = -1, last = -1;
 static uint32_t when;
 
-/* Only the built-in graphical windows have desktop launch actions. */
-static const enum label programs[] = {SETTINGS, FILES};
+/* Built-in windows and installed graphical clients. */
+static const enum label programs[] = {SETTINGS, FILES, DEMO};
 
 void files_cancel_click(void) { last = -1; }
 
@@ -99,7 +99,10 @@ void files_draw(Rect r) {
         int cy = t.y+19;
         if (apps) {
             if (programs[i] == FILES) folder_icon(left+12,cy,24);
-            else gear(left+12,cy,TEXT,INK);
+            else if (programs[i] == DEMO) {
+                box((Rect){left+1,cy-9,22,18},3,MUTED);
+                box((Rect){left+3,cy-5,18,12},1,INK);
+            } else gear(left+12,cy,TEXT,INK);
             label(programs[i],left+38,cy,TEXT);
         } else {
             box((Rect){left+4,cy-10,16,20},3,MUTED);

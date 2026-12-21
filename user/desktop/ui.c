@@ -455,3 +455,13 @@ void ascii_text(const char *text, int x, int cy, uint32_t color) {
                 if (mask[j*8+i]) pixel(x+i,cy-8+j,color,mask[j*8+i]);
     }
 }
+
+void draw_surface(Rect r, const uint32_t *pixels) {
+    if (!intersects(r)) return;
+    int x = r.x < clip.x ? clip.x : r.x;
+    int end = r.x+r.w < clip.x+clip.w ? r.x+r.w : clip.x+clip.w;
+    for (int y = r.y; y < r.y+r.h; y++) {
+        if (y < clip.y || y >= clip.y+clip.h) continue;
+        kmemcpy(frame+y*width+x,pixels+(y-r.y)*r.w+x-r.x,(end-x)*4);
+    }
+}

@@ -124,13 +124,39 @@ Click MOS on the left or in the bottom dock. Drag a title bar to move a window. 
 
 Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
 
-Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings or return to Files. There is no graphical text editor yet.
+Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start Window demo. There is no graphical text editor yet.
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
 - `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
 - `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
 - Reboot uses `SYS_REBOOT`. `SYS_POWEROFF` requests ACPI shutdown on QEMU's default i440FX/PIIX4 machine. Unsupported hardware gets an error. The MOS `halt` command still stops the CPU.
+
+### Process windows (32-bit x86)
+
+Run `spawn windemo` twice in desktop MOS, refocusing MOS between launches.
+Click each client and type to compare its text and click count. Esc closes
+the window, Ctrl+Q exits the process directly. Both release the slot.
+
+For a new client such as Quill, follow [windemo](user/windemo/main.c)
+and the [user API](user/lib/ulib.h). Only the desktop presents to the screen
+and polls raw input. The kernel selects the caller's window by PID.
+
+1. Call `win_open("Quill")` (1–23 printable ASCII characters). One fixed
+   window per process, two total. Opening fails outside the desktop.
+2. Keep a full aligned array of `WIN_WIDTH * WIN_HEIGHT` 32-bit pixels
+   (384×224, top-down, packed `0x00RRGGBB`). Pass its full byte size to
+   `win_present(pixels, sizeof pixels, &rect)`. Start with the full area,
+   then submit nonempty local rectangles within bounds. Only changed
+   rows within the rectangle are copied.
+3. Poll `win_event(&event)`: 1 for an event, 0 to sleep and retry,
+   negative when closed or invalid. Focused clients receive INPUT_KEY
+   and INPUT_CHAR, plus INPUT_POINTER and INPUT_BUTTON inside the content
+   area with local x/y. Consecutive moves coalesce. A full 63-event
+   queue drops the oldest event.
+4. Call `win_close()` when done. Open, present and close return 0 on
+   success and a negative value on failure. Process teardown also removes
+   the window on exit, kill or a user-mode fault.
 
 ### MOS shell
 
