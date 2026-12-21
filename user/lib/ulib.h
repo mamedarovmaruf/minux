@@ -28,6 +28,9 @@ void     sys_reboot(void) __attribute__((noreturn));
 void     sys_halt(void) __attribute__((noreturn));
 
 int win_open(const char *title);
+int win_open_resizable(const char *title);
+int win_present_tile(const uint32_t *pixels, uint32_t bytes, const struct win_rect *area);
+int wm_resize(uint32_t serial, unsigned width, unsigned height);
 int win_present(const uint32_t *pixels, uint32_t bytes, const struct win_rect *area);
 int win_event(struct win_event *event);
 int win_close(void);

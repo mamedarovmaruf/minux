@@ -74,14 +74,16 @@ static unsigned tty_head, tty_tail;
 /* Syscalls and task teardown run with interrupts disabled. Never keep
    a user pointer across a context switch. */
 #define WIN_QUEUE 64
+#define PAGE_PIXELS (PAGE_SIZE / sizeof(uint32_t))
 struct client {
     int pid;
     struct win_update update;
-    uint32_t pixels[WIN_PIXELS];
+    uint32_t *pages[(WIN_MAX_PIXELS+PAGE_PIXELS-1)/PAGE_PIXELS];
+    unsigned count, resize_pending;
     struct win_event events[WIN_QUEUE];
     unsigned head, tail;
 };
-/* Only pointers are permanent. Allocate the surface and FIFO together. */
+/* One page list per live client, independent of the kernel heap size. */
 static struct client *clients[MAX_TASKS];
 static int allocation_failed;
 static uint32_t serial;
@@ -93,21 +95,62 @@ static int client_index(int pid) {
     return -1;
 }
 
+static void trim_surface(struct client *w, unsigned count) {
+    while (w->count > count) pmm_free((uintptr_t)w->pages[--w->count]);
+}
+
 static void release_client(int index) {
-    if (index < 0) return;
+    if (index < 0 || !clients[index]) return;
+    trim_surface(clients[index],0);
     kfree(clients[index]);
     clients[index] = 0;
 }
 
-static int valid_area(struct win_rect r) {
-    return r.w && r.h && r.x < WIN_WIDTH && r.y < WIN_HEIGHT &&
-           r.w <= WIN_WIDTH-r.x && r.h <= WIN_HEIGHT-r.y;
+/* Grow transactionally. A failed resize keeps the old pixels and geometry. */
+static int resize_surface(struct client *w, unsigned width, unsigned height) {
+    if (width < WIN_MIN_WIDTH || height < WIN_MIN_HEIGHT ||
+        width > video_get()->width || height > video_get()->height ||
+        width > WIN_MAX_PIXELS/height) return -1;
+    unsigned count = (width*height+PAGE_PIXELS-1)/PAGE_PIXELS;
+    unsigned old = w->count;
+    while (w->count < count) {
+        uint32_t page = pmm_alloc();
+        if (!page) {
+            trim_surface(w,old);
+            return WIN_NO_MEMORY;
+        }
+        w->pages[w->count++] = (uint32_t *)page;
+    }
+    trim_surface(w,count);
+    for (unsigned i = 0; i < count; i++) kmemset(w->pages[i],0,PAGE_SIZE);
+    w->update.width = width;
+    w->update.height = height;
+    w->update.dirty = (struct win_rect){0,0,width,height};
+    return 0;
 }
 
-static void copy_area(uint32_t *dst, const uint32_t *src, struct win_rect r) {
-    for (unsigned y = r.y; y < r.y+r.h; y++) {
-        unsigned offset = y*WIN_WIDTH+r.x;
-        kmemcpy(dst+offset,src+offset,r.w*4);
+static int valid_area(const struct client *w, struct win_rect r) {
+    unsigned width = w->update.width, height = w->update.height;
+    return r.w && r.h && r.x < width && r.y < height &&
+           r.w <= width-r.x && r.h <= height-r.y;
+}
+
+/* User memory starts at the rectangle's first pixel. Kernel pages need
+   not be contiguous, and a scanline may cross several page boundaries. */
+static void copy_area(struct client *w, struct win_rect r, uint32_t *user,
+                      unsigned stride, int upload) {
+    for (unsigned y = 0; y < r.h; y++) {
+        unsigned offset = (y+r.y)*w->update.width+r.x;
+        for (unsigned x = 0; x < r.w;) {
+            unsigned pos = (offset+x)%PAGE_PIXELS;
+            unsigned n = PAGE_PIXELS-pos;
+            if (n > r.w-x) n = r.w-x;
+            uint32_t *p = w->pages[(offset+x)/PAGE_PIXELS]+pos;
+            uint32_t *q = user+y*stride+x;
+            if (upload) kmemcpy(p,q,n*4);
+            else kmemcpy(q,p,n*4);
+            x += n;
+        }
     }
 }
 
@@ -126,12 +169,14 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
     struct client *w = index < 0 ? 0 : clients[index];
     if (op == SYS_WIN_OPEN) {
         int n = user_str_len(a,WIN_TITLE);
-        if (w || pid == compositor || pid == tty_pid || n < 1) return -1;
+        if ((b & ~WIN_RESIZABLE) || w || pid == compositor || pid == tty_pid || n < 1) return -1;
         const char *title = (const char *)a;
         for (int i = 0; i < n; i++)
             if (title[i] < 32 || title[i] > 126) return -1;
         index = client_index(0);
-        if (index < 0 || !(w = kcalloc(sizeof(*w)))) {
+        if (index < 0 || !(w = kcalloc(sizeof(*w))) ||
+            resize_surface(w,WIN_WIDTH,WIN_HEIGHT) < 0) {
+            kfree(w);
             allocation_failed = 1;
             return WIN_NO_MEMORY;
         }
@@ -140,7 +185,7 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
         if (++serial == 0) ++serial;
         w->update.serial = serial;
         kmemcpy(w->update.title,title,n+1);
-        w->update.dirty = (struct win_rect){0,0,WIN_WIDTH,WIN_HEIGHT};
+        w->update.flags = b;
         return 0;
     }
     if (op == SYS_WIN_CLOSE) {
@@ -148,17 +193,29 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
         release_client(index);
         return 0;
     }
-    if (op == SYS_WIN_PRESENT) {
-        if (!w || (a & 3) || b != sizeof(w->pixels) || !user_range_ok(a,b) ||
-            !user_range_ok(c,sizeof(struct win_rect))) return -1;
+    if (op == SYS_WIN_PRESENT || op == SYS_WIN_TILE) {
+        if (!w || (a & 3) || !user_range_ok(c,sizeof(struct win_rect))) return -1;
+        if (w->resize_pending) return WIN_STALE;
         struct win_rect r = *(const struct win_rect *)c;
-        if (!valid_area(r)) return -1;
-        copy_area(w->pixels,(const uint32_t *)a,r);
+        if (!valid_area(w,r)) return -1;
+        int tile = op == SYS_WIN_TILE;
+        unsigned stride = tile ? r.w : w->update.width;
+        unsigned rows = tile ? r.h : w->update.height;
+        if (b != stride*rows*4 || !user_range_ok(a,b)) return -1;
+        unsigned offset = tile ? 0 : r.y*stride+r.x;
+        copy_area(w,r,(uint32_t *)a+offset,stride,1);
         include_area(&w->update.dirty,r);
         return 0;
     }
     if (op == SYS_WIN_EVENT) {
         if (!w || !user_range_ok(a,sizeof(struct win_event))) return -1;
+        /* Size changes cannot be lost to FIFO overflow or stale frames. */
+        if (w->resize_pending) {
+            *(struct win_event *)a = (struct win_event){{INPUT_RESIZE,0,0},
+                                                      w->update.width,w->update.height};
+            w->resize_pending = 0;
+            return 1;
+        }
         if (w->head == w->tail) return 0;
         *(struct win_event *)a = w->events[w->tail];
         w->tail = (w->tail+1)%WIN_QUEUE;
@@ -178,8 +235,9 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
         /* Metadata-only polls let the desktop compose directly from the
            live surface. Keep the original read-with-pixels ABI too. */
         if (c || d) {
-            if ((c & 3) || d != sizeof(w->pixels) || !user_range_ok(c,d)) return -1;
-            copy_area((uint32_t *)c,w->pixels,w->update.dirty);
+            if ((c & 3) || d != w->update.width*w->update.height*4 || !user_range_ok(c,d)) return -1;
+            struct win_rect r = w->update.dirty;
+            copy_area(w,r,(uint32_t *)c+r.y*w->update.width+r.x,w->update.width,0);
         }
         kmemcpy((void *)b,&w->update,sizeof(w->update));
         w->update.dirty.w = 0;
@@ -189,22 +247,38 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
         w = clients[i];
         if (!w || w->update.serial != a) continue;
         if (op == SYS_WM_CLOSE) { release_client(i); return 0; }
+        if (op == SYS_WM_RESIZE) {
+            if (!(w->update.flags & WIN_RESIZABLE)) return -1;
+            if (b == w->update.width && c == w->update.height) return 0;
+            int rc = resize_surface(w,b,c);
+            if (rc < 0) return rc;
+            w->resize_pending = 1;
+            /* Drop old local coordinates, retaining keys and close requests. */
+            unsigned out = w->tail;
+            for (unsigned j = w->tail; j != w->head; j = (j+1)%WIN_QUEUE) {
+                unsigned type = w->events[j].input.type;
+                if (type == INPUT_POINTER || type == INPUT_BUTTON) continue;
+                w->events[out] = w->events[j];
+                out = (out+1)%WIN_QUEUE;
+            }
+            w->head = out;
+            return 0;
+        }
         if (op == SYS_WM_BLIT) {
             /* b points at the top-left destination pixel, c is row stride
                in pixels. Bound the stride before computing the byte span. */
             if ((b & 3) || !user_range_ok(d,sizeof(struct win_rect))) return -1;
             struct win_rect r = *(const struct win_rect *)d;
-            if (!valid_area(r) || c < r.w || c > video_get()->width ||
-                c > UINT32_MAX / 4 / WIN_HEIGHT ||
+            if (!valid_area(w,r) || c < r.w || c > video_get()->width ||
+                c > UINT32_MAX / 4 / r.h ||
                 !user_range_ok(b,((r.h-1)*c+r.w)*4)) return -1;
-            for (unsigned y = 0; y < r.h; y++)
-                kmemcpy((uint32_t *)b+y*c,w->pixels+(y+r.y)*WIN_WIDTH+r.x,r.w*4);
+            copy_area(w,r,(uint32_t *)b,c,0);
             return 0;
         }
         if (op != SYS_WM_SEND || !user_range_ok(b,sizeof(struct win_event))) return -1;
         struct win_event e = *(const struct win_event *)b;
         if (e.input.type == INPUT_POINTER || e.input.type == INPUT_BUTTON) {
-            if ((unsigned)e.x >= WIN_WIDTH || (unsigned)e.y >= WIN_HEIGHT) return -1;
+            if ((unsigned)e.x >= w->update.width || (unsigned)e.y >= w->update.height) return -1;
         } else if (e.input.type != INPUT_KEY && e.input.type != INPUT_CHAR &&
                    e.input.type != INPUT_CLOSE && e.input.type != INPUT_BLUR) return -1;
         unsigned prev = (w->head+WIN_QUEUE-1)%WIN_QUEUE;
@@ -272,6 +346,7 @@ uint32_t syscall_handler(struct regs *r) {
 
     switch (r->eax) {
     case SYS_WIN_OPEN: case SYS_WIN_PRESENT: case SYS_WIN_EVENT: case SYS_WIN_CLOSE:
+    case SYS_WM_RESIZE: case SYS_WIN_TILE:
     case SYS_WM_READ: case SYS_WM_SEND: case SYS_WM_CLOSE: case SYS_WM_BLIT:
         ret = window_call(pid,r->eax,a,b,c,d);
         break;

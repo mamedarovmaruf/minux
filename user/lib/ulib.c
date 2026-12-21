@@ -155,6 +155,15 @@ const char *fat_strerror(int err) {
 }
 
 int win_open(const char *title) { return sc(SYS_WIN_OPEN,P(title),0,0,0); }
+int win_open_resizable(const char *title) {
+    return sc(SYS_WIN_OPEN,P(title),WIN_RESIZABLE,0,0);
+}
+int win_present_tile(const uint32_t *pixels, uint32_t bytes, const struct win_rect *area) {
+    return sc(SYS_WIN_TILE,P(pixels),bytes,P(area),0);
+}
+int wm_resize(uint32_t serial, unsigned width, unsigned height) {
+    return sc(SYS_WM_RESIZE,serial,width,height,0);
+}
 int win_present(const uint32_t *pixels, uint32_t bytes, const struct win_rect *area) {
     return sc(SYS_WIN_PRESENT,P(pixels),bytes,P(area),0);
 }

@@ -46,7 +46,7 @@ enum {
     SYS_TTY_MODE,
     SYS_WIN_OPEN, SYS_WIN_PRESENT, SYS_WIN_EVENT, SYS_WIN_CLOSE,
     SYS_WM_READ, SYS_WM_SEND, SYS_WM_CLOSE, SYS_WM_BLIT,
-    SYS_SPAWN_FILE, SYS_LAUNCH_FILE
+    SYS_SPAWN_FILE, SYS_LAUNCH_FILE, SYS_WM_RESIZE, SYS_WIN_TILE
 };
 
 /* Present exactly width * height packed 0x00RRGGBB words, top row first.
@@ -66,7 +66,7 @@ struct tty_screen {
     uint32_t row, col, mode;
 };
 
-enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR, INPUT_POINTER, INPUT_CLOSE, INPUT_BLUR };
+enum { INPUT_KEY = 1, INPUT_REL, INPUT_BUTTON, INPUT_CHAR, INPUT_POINTER, INPUT_CLOSE, INPUT_BLUR, INPUT_RESIZE };
 enum { REL_X, REL_Y };
 enum { BTN_LEFT, BTN_RIGHT, BTN_MIDDLE };
 struct input_event {
@@ -82,11 +82,16 @@ struct input_event {
 #define WIN_HEIGHT 224
 #define WIN_PIXELS (WIN_WIDTH * WIN_HEIGHT)
 #define WIN_TITLE 24
+#define WIN_MIN_WIDTH 320
+#define WIN_MIN_HEIGHT 192
+#define WIN_MAX_PIXELS (1920u * 1080u)
+#define WIN_RESIZABLE 1u
+#define WIN_STALE (-3) /* consume the outstanding resize before presenting */
 
 struct win_rect { uint32_t x, y, w, h; };
 struct win_event {
     struct input_event input;
-    int32_t x, y; /* local pointer position, -1 for keyboard */
+    int32_t x, y; /* local pointer position, -1 for keyboard, width/height for resize */
 };
 
 /* Compositor only. Serial changes even if the same process reopens. */
@@ -94,6 +99,7 @@ struct win_update {
     uint32_t serial;
     char title[WIN_TITLE];
     struct win_rect dirty;
+    uint32_t flags, width, height;
 };
 
 enum task_state {

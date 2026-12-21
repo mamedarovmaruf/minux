@@ -153,10 +153,14 @@ as squares. Each window has its own buffer, even for the same path.
 Run `spawn windemo` twice in desktop MOS, refocusing MOS between launches.
 Click each client and type to compare its text and click count. Esc closes
 the window, Ctrl+Q exits the process directly. Both free the window. Numbered
-dock buttons raise or restore individual instances.
+dock buttons raise or restore individual instances. Drag a frame edge or
+corner to resize. The middle title button toggles between the work area
+and the previous bounds. The demo displays the client size in pixels.
+Quill still uses a fixed frame.
 
-The kernel allocates each surface (336 KiB) and its private event queue
-together on open. The desktop reads clipped pixels during composition and
+Each surface starts at 336 KiB. The kernel adds or releases physical
+pages as the client area changes. Failed growth preserves the previous
+geometry and pixels. The desktop reads clipped pixels during composition and
 keeps no per-client pixel cache. The existing scheduler limit is 16 tasks,
 including idle and the desktop. With sufficient memory and no other tasks,
 this permits 14 clients, or 13 with MOS running. Files runs in the desktop.
@@ -168,18 +172,26 @@ For a new client, follow [windemo](user/windemo/main.c)
 and the [user API](user/lib/ulib.h). Only the desktop presents to the screen
 and polls raw input. The kernel selects the caller's window by PID.
 
-1. Call `win_open("Quill")` (1–23 printable ASCII characters). One fixed
-   window per process. Opening fails outside the desktop.
-2. Keep a full aligned array of `WIN_WIDTH * WIN_HEIGHT` 32-bit pixels
-   (384×224, top-down, packed `0x00RRGGBB`). Pass its full byte size to
+1. Call `win_open("Quill")` (1–23 printable ASCII characters). This keeps a
+   fixed 384×224 area. Use `win_open_resizable("Window demo")` to opt
+   into resizing with the same initial size and a 320×192 minimum.
+   Both allow one window per process and require the desktop.
+2. Keep a full aligned array of `width * height` 32-bit pixels
+   (top-down, packed `0x00RRGGBB`). Pass its full byte size to
    `win_present(pixels, sizeof pixels, &rect)`. Start with the full area,
    then submit nonempty local rectangles within bounds. Only changed
-   rows within the rectangle are copied.
+   rows within the rectangle are copied. Alternatively, pass just the
+   tightly packed rectangle to `win_present_tile(pixels, rect.w*rect.h*4, &rect)`
+   as in windemo.
 3. Poll `win_event(&event)`: 1 for an event, 0 to sleep and retry,
    negative when closed or invalid. Focused clients receive INPUT_KEY
    and INPUT_CHAR, plus INPUT_POINTER and INPUT_BUTTON inside the content
    area with local x/y. Consecutive moves coalesce. A full 63-event
    queue drops the oldest event. Reset held keys and drags on INPUT_BLUR.
+   INPUT_RESIZE takes priority and coalesces to the latest client width
+   in `event.x` and height in `event.y`. Recompute the layout and repaint
+   the whole client area. If either present call returns `WIN_STALE`,
+   stop that paint and poll for the pending resize.
    The title-bar × sends INPUT_CLOSE. Clients can prompt before closing.
 4. Call `win_close()` when done. Open, present and close return 0 on
    success and a negative value on failure. Process teardown also removes
