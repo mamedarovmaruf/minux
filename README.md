@@ -123,6 +123,13 @@ The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the 
 
 Click MOS on the left or in the bottom dock. Drag a title bar to move a window. MOS, Settings and Files stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
 
+Click a desktop shortcut to launch it. Drag it at least six pixels and
+drop on a free grid cell to move it, or onto the dock to pin it once.
+The desktop copy stays in place when pinned. Occupied cells, windows and
+the top bar reject drops. The guest stores shortcut positions and pins
+in `MINUX.LAY`, independently of the theme and wallpaper. If saving fails,
+the layout still works for the current session.
+
 Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
 
 Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start a registered window application. Double-click a .TXT file to open it in a separate Quill process.

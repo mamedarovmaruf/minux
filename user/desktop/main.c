@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "files.h"
+#include "shortcuts.h"
 #include "ulib.h"
 
 enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
@@ -22,9 +23,6 @@ static Rect content(Rect r) {
 static const uint32_t accents[] = {0x65baff, 0x9e91ff, 0xff86ac, 0xffba70, 0x54dbc0};
 
 #define R(x,y,w,h) ((Rect){(x),(y),(w),(h)})
-#define ICON R(20,68,104,116)
-#define QUILL_ICON R(244,68,104,116)
-#define FILE_ICON R(132,68,104,116)
 #define TOP_GEAR R(width-108,0,48,48)
 #define TOP_POWER R(width-56,0,48,48)
 #define MENU_BOX R(width-234,56,222,108)
@@ -133,18 +131,19 @@ static int task_count(void) {
 }
 
 static int task_step(int count) {
-    return count && 206+156*count > width-16 ? (width-222)/count : 156;
+    int available = width-pins_width()-32;
+    return count && 156*count > available ? available/count : 156;
 }
 
 static Rect dock(void) {
     int count = task_count();
-    int w = 190 + (count ? 16 + task_step(count)*count : 0);
+    int w = pins_width() + (count ? 16 + task_step(count)*count : 0);
     return R((width-w)/2,height-84,w,68);
 }
 
 static Rect task(enum window id) {
     Rect d = dock();
-    int x = d.x+198, step = task_step(task_count());
+    int x = d.x+pins_width()+8, step = task_step(task_count());
     for (enum window i = SHELL; i < id; i++) if (opened(i)) x += step;
     return R(x,d.y+10,step-8,48);
 }
@@ -275,7 +274,7 @@ static void draw_window(enum window id) {
         }
     }
     label(WALLPAPERS,r.x+16,r.y+187,TEXT);
-    if (save_failed || theme_failed) label(UNSAVED,r.x+128,r.y+187,DANGER);
+    if (save_failed || theme_failed || layout_failed) label(UNSAVED,r.x+128,r.y+187,DANGER);
     for (int i = 0; i < 4; i++) {
         Rect t = preview(i);
         box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : EDGE);
@@ -303,11 +302,8 @@ static void draw_panels(void) {
     shadow(d,22);
     tint(d,22,EDGE,195);
     tint(R(d.x+1,d.y+1,d.w-2,d.h-2),21,PANEL,235);
-    terminal_icon(d.x+36,d.y+34,42);
-    disk(d.x+94,d.y+34,21,HOVER);
-    gear(d.x+94,d.y+34,TEXT,HOVER);
-    folder_icon(d.x+152,d.y+34,42);
-    if (task_count()) box(R(d.x+187,d.y+16,1,36),0,EDGE);
+    pins_draw(d);
+    if (task_count()) box(R(d.x+pins_width()-3,d.y+16,1,36),0,EDGE);
     for (enum window id = SHELL; id < WINDOW_COUNT; id++) {
         if (!opened(id)) continue;
         Rect t = task(id);
@@ -372,20 +368,10 @@ static void draw_popup(void) {
 }
 
 void compose(void) {
-    if (inside(ICON)) tint(ICON,18,0x709ad1,44);
-    terminal_icon(72,110,66);
-    centered(MOS,R(20,148,104,30),0x19191c);
-    centered(MOS,R(20,147,104,30),0xffffff);
-    if (inside(QUILL_ICON)) tint(QUILL_ICON,18,0x709ad1,44);
-    quill_icon(296,110,66);
-    centered(QUILL,R(244,148,104,30),0x19191c);
-    centered(QUILL,R(244,147,104,30),0xffffff);
-    if (inside(FILE_ICON)) tint(FILE_ICON,18,0x709ad1,44);
-    folder_icon(184,110,66);
-    centered(FILES,R(132,148,104,30),0x19191c);
-    centered(FILES,R(132,147,104,30),0xffffff);
+    shortcuts_draw(mx,my);
     for (int i = 1; i < WINDOW_COUNT; i++) draw_window(order[i]);
     draw_panels();
+    shortcuts_overlay(mx,my);
     draw_popup();
 }
 
@@ -414,7 +400,7 @@ static int edges_at(enum window id) {
 }
 
 static int cursor_edges(void) {
-    if (popup != CLOSED) return 0;
+    if (popup != CLOSED || shortcut_active()) return 0;
     return drag ? resize_edges : edges_at(under_pointer());
 }
 
@@ -457,6 +443,13 @@ static void launch_app(const struct app *app, const char *file) {
     if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
 }
 
+static void launch_shortcut(enum label id) {
+    if (id == MOS) activate(SHELL);
+    if (id == FILES) activate(BROWSER);
+    if (id == SETTINGS) activate(PREFS);
+    if (id == QUILL) launch_app(find_app("quill"),0);
+}
+
 static void click(void) {
     if (popup != CLOSED || focus != BROWSER || !inside(windows[BROWSER]) ||
         my < windows[BROWSER].y+40) files_cancel_click();
@@ -479,9 +472,8 @@ static void click(void) {
     if (inside(TOP_GEAR)) { activate(PREFS); return; }
     Rect d = dock();
     if (inside(d)) {
-        if (inside(R(d.x+8,d.y,56,d.h))) { activate(SHELL); return; }
-        if (inside(R(d.x+124,d.y,56,d.h))) { activate(BROWSER); return; }
-        if (inside(R(d.x+66,d.y,56,d.h))) { activate(PREFS); return; }
+        enum label pin = pin_at(d,mx);
+        if (pin != LABEL_COUNT) { launch_shortcut(pin); return; }
         for (enum window id = SHELL; id < WINDOW_COUNT; id++)
             if (opened(id) && inside(task(id))) activate(id);
         return;
@@ -533,9 +525,7 @@ static void click(void) {
             }
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
-    } else if (inside(ICON)) activate(SHELL);
-    else if (inside(FILE_ICON)) activate(BROWSER);
-    else if (inside(QUILL_ICON)) launch_app(find_app("quill"),0);
+    } else shortcut_press(mx,my);
 }
 
 static void handle(struct input_event e) {
@@ -550,7 +540,7 @@ static void handle(struct input_event e) {
         button_owner[BTN_LEFT] = 0;
         return;
     }
-    int blocked = popup != CLOSED || drag != NONE;
+    int blocked = popup != CLOSED || drag != NONE || shortcut_active();
     if (e.value && e.type == INPUT_BUTTON && e.code <= BTN_MIDDLE) button_owner[e.code] = 0;
     if (e.value && e.type == INPUT_KEY && e.code < 512) key_owner[e.code] = 0;
     /* Hit-test before a close/minimize can expose a different client. */
@@ -561,6 +551,7 @@ static void handle(struct input_event e) {
     if (e.type == INPUT_REL) {
         if (e.code == REL_X) mx = clamp(mx+e.value,0,width-1);
         if (e.code == REL_Y) my = clamp(my+e.value,0,height-1);
+        if (shortcut_active()) shortcut_move(mx,my);
         if (drag && !resize_edges) {
             Rect *r = &windows[drag];
             r->x = clamp(mx-grab_x,0,width-r->w);
@@ -568,7 +559,11 @@ static void handle(struct input_event e) {
         }
     } else if (e.type == INPUT_BUTTON && e.code == BTN_LEFT) {
         if (e.value) click();
-        else {
+        else if (shortcut_active()) {
+            int failed = layout_failed;
+            launch_shortcut(shortcut_release(mx,my,dock(),under_pointer() != NONE));
+            if (failed != layout_failed && visible(PREFS)) damage(palette());
+        } else {
             if (resize_edges) resize_drag();
             drag = NONE;
             resize_edges = 0;
@@ -606,12 +601,12 @@ struct state {
     enum popup popup;
     uint32_t accent;
     Rect win[WINDOW_COUNT], dock;
-    int tasks;
+    int tasks, moving;
     int shown[WINDOW_COUNT];
 };
 
 static struct state snapshot(void) {
-    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock(),.tasks=task_count()};
+    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock(),.tasks=task_count(),.moving=shortcut_moving()};
     for (int i = SHELL; i < WINDOW_COUNT; i++) {
         s.win[i] = windows[i];
         s.shown[i] = visible(i);
@@ -628,11 +623,8 @@ static void invalidate(struct state *old) {
     int style = old->accent != accent;
     if (style) {
         damage(R(0,0,50,48));
-        damage(ICON);
     }
-    hover(old,ICON);
-    hover(old,FILE_ICON);
-    hover(old,QUILL_ICON);
+    shortcuts_damage(old->x,old->y,old->moving,mx,my);
     hover(old,TOP_GEAR);
     hover(old,TOP_POWER);
     if (old->popup != popup) {
@@ -724,6 +716,7 @@ static void update_tty(void) {
 int main(void) {
     for (int i = 0; i < WINDOW_COUNT; i++) order[i] = i;
     if (!ui_init()) return 1;
+    shortcuts_load();
     mx = width/2;
     my = height/2;
     for (enum window id = SHELL; id < CLIENT; id++) {
