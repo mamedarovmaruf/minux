@@ -2,18 +2,17 @@
 #include "files.h"
 #include "ulib.h"
 
-enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + WIN_SLOTS };
-enum popup { CLOSED, MENU, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS };
+enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
+enum popup { CLOSED, MENU, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS, FAILED_TASK, FAILED_MEMORY };
 static enum window focus, drag;
 static enum popup popup;
 static Rect windows[WINDOW_COUNT], normal[WINDOW_COUNT];
 static int minimized[WINDOW_COUNT], maximized[WINDOW_COUNT];
 static int mx, my, grab_x, grab_y;
 static int mos_pid, settings_open, files_open;
-static enum window order[WINDOW_COUNT] = {NONE,SHELL,PREFS,BROWSER,CLIENT,CLIENT+1};
+static enum window order[WINDOW_COUNT];
 static struct tty_screen screen;
-static struct win_update clients[WIN_SLOTS];
-static uint32_t surfaces[WIN_SLOTS][WIN_PIXELS];
+static struct win_update clients[MAX_TASKS];
 
 static Rect content(Rect r) {
     return (Rect){r.x+(r.w-WIN_WIDTH)/2,r.y+40+(r.h-40-WIN_HEIGHT)/2,WIN_WIDTH,WIN_HEIGHT};
@@ -74,7 +73,7 @@ static void activate(enum window id) {
     if (id == SHELL && !opened(id)) {
         mos_pid = sys_tty_open();
         if (mos_pid < 0) {
-            popup = FAILED_MOS;
+            popup = mos_pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MOS;
             return;
         }
         sys_tty_read(&screen);
@@ -132,18 +131,23 @@ static Rect task(enum window id) {
 }
 
 static void sync_clients(void) {
-    for (int i = 0; i < WIN_SLOTS; i++) {
+    for (int i = 0; i < MAX_TASKS; i++) {
         enum window id = CLIENT+i;
         struct win_update u;
-        int rc = wm_read(i,&u,surfaces[i],sizeof(surfaces[i]));
+        int rc = wm_read(i,&u,0,0);
+        if (rc == WIN_NO_MEMORY) popup = FAILED_MEMORY;
         if (!rc && opened(id)) close_window(id);
         if (rc != 2) continue;
         if (clients[i].serial != u.serial) {
             if (opened(id)) close_window(id);
             clients[i] = u;
             int w = WIN_WIDTH+16, h = WIN_HEIGHT+48;
-            int x = (width-w)/2 + (i ? 210 : -210);
-            windows[id] = R(clamp(x,0,width-w),(height-h)/2,w,h);
+            /* Stagger successive groups over the available work area. */
+            int cols = width/(w+16), rows = (dock().y-48)/(h+12);
+            int layer = i/(cols*rows);
+            int x = (width-cols*(w+16))/2+8 + i%cols*(w+16) + layer*24;
+            int y = (dock().y+48-rows*(h+12))/2+6 + i/cols%rows*(h+12) + layer*28;
+            windows[id] = R(clamp(x,0,width-w),clamp(y,48,dock().y-h),w,h);
             activate(id);
             damage_panel(windows[id]);
             damage(task(id));
@@ -226,7 +230,7 @@ static void draw_window(enum window id) {
     uint32_t cross = inside(b) ? 0xffffff : TEXT;
     stroke(b.x+11,b.y+11,10,10,1,cross);
     stroke(b.x+21,b.y+11,-10,10,1,cross);
-    if (id >= CLIENT) { draw_surface(content(r),surfaces[id-CLIENT]); return; }
+    if (id >= CLIENT) { draw_surface(content(r),clients[id-CLIENT].serial); return; }
     if (id == BROWSER) { files_draw(r); return; }
     if (id == SHELL) {
         console(r,&screen,active && popup == CLOSED);
@@ -290,16 +294,25 @@ static void draw_panels(void) {
         Rect t = task(id);
         tint(t,13,id == focus ? accent : TEXT,id == focus ? 45 : inside(t) ? 38 : 14);
         if (id >= CLIENT) {
-            char title[WIN_TITLE];
-            int len = 0;
-            while (len < (t.w-12)/8 && clients[id-CLIENT].title[len]) {
-                title[len] = clients[id-CLIENT].title[len];
-                len++;
+            /* Keep an instance number visible even at 800x600. */
+            char title[WIN_TITLE+4];
+            int len = 0, number = id-CLIENT+1;
+            if (number >= 10) title[len++] = '0'+number/10;
+            title[len++] = '0'+number%10;
+            int room = (t.w-8)/8;
+            if (room >= len+3) {
+                title[len++] = ' ';
+                const char *name = clients[id-CLIENT].title;
+                while (len < room && *name) title[len++] = *name++;
             }
             title[len] = 0;
             ascii_text(title,t.x+(t.w-8*len)/2,t.y+t.h/2,TEXT);
-        } else centered(title_for(id),t,TEXT);
-        if (id == focus) box(R(t.x+(t.w-56)/2,t.y+t.h-4,56,3),1,accent);
+        } else if (t.w >= 104) centered(title_for(id),t,TEXT);
+        else if (id == SHELL) terminal_icon(t.x+t.w/2,t.y+23,22);
+        else if (id == BROWSER) folder_icon(t.x+t.w/2,t.y+23,22);
+        else gear(t.x+t.w/2,t.y+23,TEXT,PANEL);
+        int mark = clamp(t.w-8,4,56);
+        if (id == focus) box(R(t.x+(t.w-mark)/2,t.y+t.h-4,mark,3),1,accent);
     }
 }
 
@@ -328,7 +341,8 @@ static void draw_popup(void) {
     panel(r,EDGE,PANEL);
     int confirm = popup == CONFIRM_REBOOT || popup == CONFIRM_OFF;
     enum label title = popup == CONFIRM_REBOOT ? ASK_RESTART :
-                       popup == CONFIRM_OFF ? ASK_OFF : popup == FAILED_MOS ? NO_MOS : NO_POWER;
+                       popup == CONFIRM_OFF ? ASK_OFF : popup == FAILED_MOS ? NO_MOS :
+                       popup == FAILED_TASK ? NO_TASK : popup == FAILED_MEMORY ? NO_MEMORY : NO_POWER;
     centered(title,R(r.x,r.y+18,r.w,52),TEXT);
     box(action(0),10,inside(action(0)) ? HOVER : INK);
     centered(CANCEL,action(0),TEXT);
@@ -411,7 +425,10 @@ static void click(void) {
             grab_y = my-r.y;
         } else if (id == BROWSER) {
             enum label app = files_click(r,mx,my);
-            if (app == DEMO) sys_spawn("windemo");
+            if (app == DEMO) {
+                int pid = sys_spawn("windemo");
+                if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
+            }
             if (app == SETTINGS) activate(PREFS);
             if (app == FILES) { files_reset(); activate(BROWSER); }
         } else if (id == PREFS) {
@@ -484,11 +501,12 @@ struct state {
     enum popup popup;
     uint32_t accent;
     Rect win[WINDOW_COUNT], dock;
+    int tasks;
     int shown[WINDOW_COUNT];
 };
 
 static struct state snapshot(void) {
-    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock()};
+    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock(),.tasks=task_count()};
     for (int i = SHELL; i < WINDOW_COUNT; i++) {
         s.win[i] = windows[i];
         s.shown[i] = visible(i);
@@ -520,7 +538,7 @@ static void invalidate(struct state *old) {
         hover(old,option(0));
         hover(old,option(1));
     } else if (popup) hover(old,action(0));
-    if (old->dock.w != dock().w) {
+    if (old->tasks != task_count() || old->dock.w != dock().w) {
         damage_panel(old->dock);
         damage_panel(dock());
     } else {
@@ -553,7 +571,7 @@ static void invalidate(struct state *old) {
         if (style && i == BROWSER) damage(b);
         if (i == PREFS)
             for (int j = 0; j < 5; j++) hover(old,swatch(j));
-        if (style || old->focus != focus) {
+        if (style || (old->focus != focus && (i == (int)focus || i == (int)old->focus))) {
             damage(R(b.x,b.y,b.w,40));
             damage(R(b.x,b.y+40,1,b.h-40));
             damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
@@ -598,6 +616,7 @@ static void update_tty(void) {
 }
 
 int main(void) {
+    for (int i = 0; i < WINDOW_COUNT; i++) order[i] = i;
     if (!ui_init()) return 1;
     mx = width/2;
     my = height/2;

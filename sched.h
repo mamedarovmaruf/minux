@@ -5,7 +5,6 @@
 #include "paging.h"
 #include "syscall.h"
 
-#define MAX_TASKS   16
 #define KSTACK_SIZE 8192
 
 struct regs;

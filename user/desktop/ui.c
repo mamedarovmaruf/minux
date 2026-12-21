@@ -456,12 +456,12 @@ void ascii_text(const char *text, int x, int cy, uint32_t color) {
     }
 }
 
-void draw_surface(Rect r, const uint32_t *pixels) {
+void draw_surface(Rect r, uint32_t serial) {
     if (!intersects(r)) return;
     int x = r.x < clip.x ? clip.x : r.x;
     int end = r.x+r.w < clip.x+clip.w ? r.x+r.w : clip.x+clip.w;
-    for (int y = r.y; y < r.y+r.h; y++) {
-        if (y < clip.y || y >= clip.y+clip.h) continue;
-        kmemcpy(frame+y*width+x,pixels+(y-r.y)*r.w+x-r.x,(end-x)*4);
-    }
+    int y = r.y < clip.y ? clip.y : r.y;
+    int bottom = r.y+r.h < clip.y+clip.h ? r.y+r.h : clip.y+clip.h;
+    struct win_rect area = {x-r.x,y-r.y,end-x,bottom-y};
+    wm_blit(serial,frame+y*width+x,width,&area);
 }

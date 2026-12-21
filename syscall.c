@@ -81,14 +81,27 @@ struct client {
     struct win_event events[WIN_QUEUE];
     unsigned head, tail;
 };
-static struct client clients[WIN_SLOTS];
+/* Only pointers are permanent. Allocate the surface and FIFO together. */
+static struct client *clients[MAX_TASKS];
+static int allocation_failed;
 static uint32_t serial;
 static int compositor;
 
-static struct client *client_for(int pid) {
-    for (unsigned i = 0; i < WIN_SLOTS; i++)
-        if (clients[i].pid == pid) return &clients[i];
-    return 0;
+static int client_index(int pid) {
+    for (int i = 0; i < MAX_TASKS; i++)
+        if ((clients[i] ? clients[i]->pid : 0) == pid) return i;
+    return -1;
+}
+
+static void release_client(int index) {
+    if (index < 0) return;
+    kfree(clients[index]);
+    clients[index] = 0;
+}
+
+static int valid_area(struct win_rect r) {
+    return r.w && r.h && r.x < WIN_WIDTH && r.y < WIN_HEIGHT &&
+           r.w <= WIN_WIDTH-r.x && r.h <= WIN_HEIGHT-r.y;
 }
 
 static void copy_area(uint32_t *dst, const uint32_t *src, struct win_rect r) {
@@ -109,16 +122,20 @@ static void include_area(struct win_rect *d, struct win_rect r) {
 
 static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     if (!compositor) return -1;
-    struct client *w = client_for(pid);
+    int index = client_index(pid);
+    struct client *w = index < 0 ? 0 : clients[index];
     if (op == SYS_WIN_OPEN) {
         int n = user_str_len(a,WIN_TITLE);
         if (w || pid == compositor || pid == tty_pid || n < 1) return -1;
         const char *title = (const char *)a;
         for (int i = 0; i < n; i++)
             if (title[i] < 32 || title[i] > 126) return -1;
-        w = client_for(0);
-        if (!w) return -1;
-        kmemset(w,0,sizeof(*w));
+        index = client_index(0);
+        if (index < 0 || !(w = kcalloc(sizeof(*w)))) {
+            allocation_failed = 1;
+            return WIN_NO_MEMORY;
+        }
+        clients[index] = w;
         w->pid = pid;
         if (++serial == 0) ++serial;
         w->update.serial = serial;
@@ -128,15 +145,14 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
     }
     if (op == SYS_WIN_CLOSE) {
         if (!w) return -1;
-        w->pid = 0;
+        release_client(index);
         return 0;
     }
     if (op == SYS_WIN_PRESENT) {
         if (!w || (a & 3) || b != sizeof(w->pixels) || !user_range_ok(a,b) ||
             !user_range_ok(c,sizeof(struct win_rect))) return -1;
         struct win_rect r = *(const struct win_rect *)c;
-        if (!r.w || !r.h || r.x >= WIN_WIDTH || r.y >= WIN_HEIGHT ||
-            r.w > WIN_WIDTH-r.x || r.h > WIN_HEIGHT-r.y) return -1;
+        if (!valid_area(r)) return -1;
         copy_area(w->pixels,(const uint32_t *)a,r);
         include_area(&w->update.dirty,r);
         return 0;
@@ -150,21 +166,41 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
     }
     if (pid != compositor) return -1;
     if (op == SYS_WM_READ) {
-        if (a >= WIN_SLOTS) return -1;
-        w = &clients[a];
-        if (!w->pid) return 0;
+        if (a >= MAX_TASKS) return -1;
+        if (allocation_failed) {
+            allocation_failed = 0;
+            return WIN_NO_MEMORY;
+        }
+        w = clients[a];
+        if (!w) return 0;
         if (!w->update.dirty.w) return 1;
-        if (!user_range_ok(b,sizeof(w->update)) || (c & 3) ||
-            d != sizeof(w->pixels) || !user_range_ok(c,d)) return -1;
-        copy_area((uint32_t *)c,w->pixels,w->update.dirty);
+        if (!user_range_ok(b,sizeof(w->update))) return -1;
+        /* Metadata-only polls let the desktop compose directly from the
+           live surface. Keep the original read-with-pixels ABI too. */
+        if (c || d) {
+            if ((c & 3) || d != sizeof(w->pixels) || !user_range_ok(c,d)) return -1;
+            copy_area((uint32_t *)c,w->pixels,w->update.dirty);
+        }
         kmemcpy((void *)b,&w->update,sizeof(w->update));
         w->update.dirty.w = 0;
         return 2;
     }
-    for (unsigned i = 0; i < WIN_SLOTS; i++) {
-        w = &clients[i];
-        if (!w->pid || w->update.serial != a) continue;
-        if (op == SYS_WM_CLOSE) { w->pid = 0; return 0; }
+    for (int i = 0; i < MAX_TASKS; i++) {
+        w = clients[i];
+        if (!w || w->update.serial != a) continue;
+        if (op == SYS_WM_CLOSE) { release_client(i); return 0; }
+        if (op == SYS_WM_BLIT) {
+            /* b points at the top-left destination pixel, c is row stride
+               in pixels. Bound the stride before computing the byte span. */
+            if ((b & 3) || !user_range_ok(d,sizeof(struct win_rect))) return -1;
+            struct win_rect r = *(const struct win_rect *)d;
+            if (!valid_area(r) || c < r.w || c > video_get()->width ||
+                c > UINT32_MAX / 4 / WIN_HEIGHT ||
+                !user_range_ok(b,((r.h-1)*c+r.w)*4)) return -1;
+            for (unsigned y = 0; y < r.h; y++)
+                kmemcpy((uint32_t *)b+y*c,w->pixels+(y+r.y)*WIN_WIDTH+r.x,r.w*4);
+            return 0;
+        }
         if (op != SYS_WM_SEND || !user_range_ok(b,sizeof(struct win_event))) return -1;
         struct win_event e = *(const struct win_event *)b;
         if (e.input.type == INPUT_POINTER || e.input.type == INPUT_BUTTON) {
@@ -188,11 +224,11 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
 int desktop_active(void) { return compositor != 0; }
 
 void syscall_release_video(int pid) {
-    struct client *w = client_for(pid);
-    if (w) w->pid = 0;
+    release_client(client_index(pid));
     if (pid == compositor) {
         compositor = 0;
-        for (unsigned i = 0; i < WIN_SLOTS; i++) clients[i].pid = 0;
+        allocation_failed = 0;
+        for (int i = 0; i < MAX_TASKS; i++) release_client(i);
     }
     if (pid == tty_pid) tty_pid = 0;
     if (video_owner != pid) return;
@@ -235,7 +271,7 @@ uint32_t syscall_handler(struct regs *r) {
 
     switch (r->eax) {
     case SYS_WIN_OPEN: case SYS_WIN_PRESENT: case SYS_WIN_EVENT: case SYS_WIN_CLOSE:
-    case SYS_WM_READ: case SYS_WM_SEND: case SYS_WM_CLOSE:
+    case SYS_WM_READ: case SYS_WM_SEND: case SYS_WM_CLOSE: case SYS_WM_BLIT:
         ret = window_call(pid,r->eax,a,b,c,d);
         break;
     case SYS_EXIT:

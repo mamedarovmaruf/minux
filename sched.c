@@ -130,7 +130,7 @@ int sched_new_task(const char *name, const addrspace_t *as, uint32_t entry, uint
             break;
         }
     }
-    if (!t) return -1;
+    if (!t) return SPAWN_NO_TASK;
 
     uint8_t *stack = kmalloc(KSTACK_SIZE);
     if (!stack) return -1;

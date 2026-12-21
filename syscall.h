@@ -45,7 +45,7 @@ enum {
     SYS_VIDEO_RECT,
     SYS_TTY_MODE,
     SYS_WIN_OPEN, SYS_WIN_PRESENT, SYS_WIN_EVENT, SYS_WIN_CLOSE,
-    SYS_WM_READ, SYS_WM_SEND, SYS_WM_CLOSE
+    SYS_WM_READ, SYS_WM_SEND, SYS_WM_CLOSE, SYS_WM_BLIT
 };
 
 /* Present exactly width * height packed 0x00RRGGBB words, top row first.
@@ -73,7 +73,10 @@ struct input_event {
     int32_t value;          /* key/button: 1 down, 0 up; axis: signed delta */
 };
 
-#define WIN_SLOTS 2
+/* Shared scheduler bound. Each task can own at most one window. */
+#define MAX_TASKS 16
+#define SPAWN_NO_TASK (-2)
+#define WIN_NO_MEMORY (-2)
 #define WIN_WIDTH 384
 #define WIN_HEIGHT 224
 #define WIN_PIXELS (WIN_WIDTH * WIN_HEIGHT)

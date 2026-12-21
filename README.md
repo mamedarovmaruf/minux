@@ -136,14 +136,24 @@ Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The
 
 Run `spawn windemo` twice in desktop MOS, refocusing MOS between launches.
 Click each client and type to compare its text and click count. Esc closes
-the window, Ctrl+Q exits the process directly. Both release the slot.
+the window, Ctrl+Q exits the process directly. Both free the window. Numbered
+dock buttons raise or restore individual instances.
+
+The kernel allocates each surface (336 KiB) and its private event queue
+together on open. The desktop reads clipped pixels during composition and
+keeps no per-client pixel cache. The existing scheduler limit is 16 tasks,
+including idle and the desktop. With sufficient memory and no other tasks,
+this permits 14 clients, or 13 with MOS running. Files runs in the desktop.
+A full task table returns `SPAWN_NO_TASK` from `sys_spawn`. If the window
+allocation fails, `win_open` returns `WIN_NO_MEMORY` and the desktop shows
+an error. Close an instance and retry.
 
 For a new client such as Quill, follow [windemo](user/windemo/main.c)
 and the [user API](user/lib/ulib.h). Only the desktop presents to the screen
 and polls raw input. The kernel selects the caller's window by PID.
 
 1. Call `win_open("Quill")` (1–23 printable ASCII characters). One fixed
-   window per process, two total. Opening fails outside the desktop.
+   window per process. Opening fails outside the desktop.
 2. Keep a full aligned array of `WIN_WIDTH * WIN_HEIGHT` 32-bit pixels
    (384×224, top-down, packed `0x00RRGGBB`). Pass its full byte size to
    `win_present(pixels, sizeof pixels, &rect)`. Start with the full area,

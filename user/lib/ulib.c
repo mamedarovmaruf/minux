@@ -157,6 +157,9 @@ int win_close(void) { return sc(SYS_WIN_CLOSE,0,0,0,0); }
 int wm_read(unsigned slot, struct win_update *update, uint32_t *pixels, uint32_t bytes) {
     return sc(SYS_WM_READ,slot,P(update),P(pixels),bytes);
 }
+int wm_blit(uint32_t serial, uint32_t *dst, unsigned stride, const struct win_rect *area) {
+    return sc(SYS_WM_BLIT,serial,P(dst),stride,P(area));
+}
 int wm_send(uint32_t serial, const struct win_event *event) {
     return sc(SYS_WM_SEND,serial,P(event),0,0);
 }
