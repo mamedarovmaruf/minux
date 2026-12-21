@@ -130,3 +130,68 @@ fn scroll_bar_does_not_select() {
     e.event(Down(66, 51)).unwrap();
     assert_eq!(e.position(), (2, 0));
 }
+
+#[test]
+fn resize_preserves_document_and_selection() {
+    let mut e = Editor::<4096>::new();
+    e.load(&"Журнал 012345678901234567890123456789\n".repeat(40))
+        .unwrap();
+    e.resize(384, 224);
+    for ev in [
+        Move(Rows(25), false),
+        Move(End, false),
+        Text('!'),
+        Move(Left, true),
+        Move(Left, true),
+    ] {
+        e.event(ev).unwrap();
+    }
+    let before = (e.text().to_owned(), e.position(), e.selection());
+    for (w, h) in [(320, 192), (1904, 900), (500, 350), (320, 192), (384, 224)] {
+        e.resize(w, h);
+        assert!(e.dirty());
+        assert_eq!(e.text(), before.0);
+        assert_eq!(e.position(), before.1);
+        assert_eq!(e.selection(), before.2);
+        assert_eq!(e.page() as usize, (h - 88) / 21);
+    }
+}
+
+#[test]
+fn strips_match_whole_frame_across_glyphs_and_scrollbar() {
+    let mut e = Editor::<4096>::new();
+    e.load(&"Тест abcdefghijklmnopqrstuvwxyz\n".repeat(50))
+        .unwrap();
+    e.event(Move(Rows(3), true)).unwrap();
+    for (w, h, rows) in [(320, 192, 17), (643, 375, 67), (1904, 900, 45)] {
+        e.resize(w, h);
+        let mut whole = vec![0; w * h];
+        e.draw(
+            &mut Surface {
+                pixels: &mut whole,
+                width: w,
+                height: h,
+                stride: w,
+            },
+            "NAME.TXT",
+            "Ctrl+S",
+        );
+        let mut parts = vec![1; w * h];
+        for (i, pixels) in parts.chunks_mut(w * rows).enumerate() {
+            let height = pixels.len() / w;
+            e.draw_strip(
+                &mut Surface {
+                    pixels,
+                    width: w,
+                    height,
+                    stride: w,
+                },
+                i * rows,
+                h,
+                "NAME.TXT",
+                "Ctrl+S",
+            );
+        }
+        assert!(whole == parts);
+    }
+}

@@ -85,6 +85,11 @@ impl<const N: usize> Editor<N> {
         self.width = w;
         self.cols = (w.saturating_sub(X + 16) / W).max(1);
         self.rows = (h.saturating_sub(Y + 38) / H).max(1);
+        // Fill newly available space when enlarging near EOF or after horizontal scrolling.
+        self.top = self.top.min((self.last() + 1).saturating_sub(self.rows));
+        self.left = self
+            .left
+            .min((self.position().1 + 1).saturating_sub(self.cols));
         self.reveal()
     }
     pub fn page(&self) -> i32 {
