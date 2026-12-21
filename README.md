@@ -25,6 +25,7 @@ minux/
 ├── pointer.c / pointer.h     Framebuffer pointer overlay
 ├── assets/bibata/  Static arrow source, conversion script and license
 ├── user/desktop/   Ring 3 desktop, drawing and window input
+├── user/quill/     Rust no_std text editor and Minux window adapter
 ├── user/mos/       Shared MOS shell and commands, including fetch
 ├── user/bars/      Full-screen framebuffer and keyboard demo
 ├── multiboot.h     Multiboot info and memory map structures
@@ -124,13 +125,28 @@ Click MOS on the left or in the bottom dock. Drag a title bar to move a window. 
 
 Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
 
-Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start Window demo. There is no graphical text editor yet.
+Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start Window demo. Double-click a .TXT file to open it in a separate Quill process.
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
 - `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
 - `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
 - Reboot uses `SYS_REBOOT`. `SYS_POWEROFF` requests ACPI shutdown on QEMU's default i440FX/PIIX4 machine. Unsupported hardware gets an error. The MOS `halt` command still stops the CPU.
+
+### Quill
+
+Click the Quill icon to create a blank document. Ctrl+S asks for an unused
+FAT 8.3 filename on first save. Ctrl+O opens a named file. Files passes the
+selected root entry through `sys_spawn_file`, which copies the name into
+the new task before it runs. `sys_launch_file` reads that task's own copy.
+Ordinary `sys_spawn` leaves the name empty.
+
+Click to position the caret, drag to select, and use Ctrl+A/X/C/V for
+selection and local clipboard commands. F2 toggles EN/RU. Use PgUp/PgDn,
+Ctrl+Up/Down or the right scrollbar. The current input API has no wheel
+event. Esc or × asks for a second press before discarding changes.
+Documents must be valid UTF-8 up to 64 KiB. Unsupported glyphs appear
+as squares. Each window has its own buffer, even for the same path.
 
 ### Process windows (32-bit x86)
 
@@ -148,7 +164,7 @@ A full task table returns `SPAWN_NO_TASK` from `sys_spawn`. If the window
 allocation fails, `win_open` returns `WIN_NO_MEMORY` and the desktop shows
 an error. Close an instance and retry.
 
-For a new client such as Quill, follow [windemo](user/windemo/main.c)
+For a new client, follow [windemo](user/windemo/main.c)
 and the [user API](user/lib/ulib.h). Only the desktop presents to the screen
 and polls raw input. The kernel selects the caller's window by PID.
 
@@ -163,7 +179,8 @@ and polls raw input. The kernel selects the caller's window by PID.
    negative when closed or invalid. Focused clients receive INPUT_KEY
    and INPUT_CHAR, plus INPUT_POINTER and INPUT_BUTTON inside the content
    area with local x/y. Consecutive moves coalesce. A full 63-event
-   queue drops the oldest event.
+   queue drops the oldest event. Reset held keys and drags on INPUT_BLUR.
+   The title-bar × sends INPUT_CLOSE. Clients can prompt before closing.
 4. Call `win_close()` when done. Open, present and close return 0 on
    success and a negative value on failure. Process teardown also removes
    the window on exit, kill or a user-mode fault.
@@ -200,8 +217,24 @@ The kernel is built with `-nostdlib`, so there is no C library. `kstring.c` prov
 Linux or WSL2 is required. The build uses 32-bit ELF output, which is not available on macOS or native Windows without a cross-compiler.
 
 ```bash
-sudo apt install nasm gcc binutils qemu-system-x86 cargo imagemagick fonts-dejavu-core
+sudo apt install nasm gcc binutils qemu-system-x86 imagemagick fonts-dejavu-core
 ```
+
+Install Rust through [rustup](https://rustup.rs/) and add the pinned
+toolchain and Rust sources for the freestanding Quill target.
+
+```bash
+rustup toolchain install 1.85.0 --profile minimal --component rust-src
+cargo test --manifest-path user/quill/Cargo.toml
+CC=gcc cargo run -- --clean --no-run
+```
+
+The build tool enables RUSTC_BOOTSTRAP only in the Quill build subprocess
+for Cargo's unstable build-std. It compiles core, compiler_builtins and the
+editor for i386-none, links the Rust archive with the regular user CRT,
+ulib and user/user.ld, and packs build/quill.bin as MEUX. The first build
+needs access to the Cargo registry. The included DejaVu Sans Mono glyph
+mask can be regenerated with Pillow and user/quill/font.py from user/quill.
 
 On Fedora, install both desktop fonts before building:
 

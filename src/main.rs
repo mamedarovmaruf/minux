@@ -286,7 +286,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
     let object = out.join("desktop_assets.o");
     let images = ["assets/gremlin.webp", "assets/minuxplanet.webp", "assets/neon.webp", "assets/clouds.webp"];
     let labels = "assets/desktop-labels.txt";
-    let mut deps = vec!["assets/mos.webp".into(), labels.into(), "src/main.rs".into()];
+    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), labels.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
     if is_stale(&object, &deps) {
         let tool = find_first(&["magick".into(), "convert".into()])
@@ -324,12 +324,12 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         fs::write(out.join("thumbs.rgb"), thumbs).map_err(|e| e.to_string())?;
 
         // Strip the transparent margin before scaling the same artwork for each surface.
-        for size in [24, 42, 66] {
+        for (app, size) in [("mos",24), ("mos",42), ("mos",66), ("quill",66)] {
             let mut icon = Command::new(&tool);
-            icon.args(["assets/mos.webp", "-trim", "+repage", "-filter", "Lanczos", "-resize"])
+            icon.arg(format!("assets/{app}.webp")).args(["-trim", "+repage", "-filter", "Lanczos", "-resize"])
                 .arg(format!("{size}x{size}")).args(["-background", "none", "-gravity", "center", "-extent"])
                 .arg(format!("{size}x{size}")).args(["-depth", "8"])
-                .arg(format!("rgba:{}/mos{size}.rgba", out.display()));
+                .arg(format!("rgba:{}/{app}{size}.rgba", out.display()));
             run_step(log, icon)?;
         }
 
@@ -368,7 +368,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
                                   "-o", "desktop_assets.o", "wall0.bin", "wall1.bin", "wall2.bin",
                                   "wall3.bin", "thumbs.rgb", "labels.gray", "mono.gray",
-                                  "mos24.rgba", "mos42.rgba", "mos66.rgba"]);
+                                  "mos24.rgba", "mos42.rgba", "mos66.rgba", "quill66.rgba"]);
         run_step(log, ld)?;
     }
     Ok(object)
@@ -413,6 +413,17 @@ fn build_user_program(log: &Log, tc: &Toolchain, out_dir: &Path, name: &str) -> 
         objects.push(obj);
     }
 
+    if name == "quill" {
+        // Keep Cargo output under build/ so --clean also rebuilds core and Quill.
+        let target = out_dir.canonicalize().map_err(|e| e.to_string())?.join("rust");
+        let mut cargo = Command::new("rustup");
+        cargo.current_dir(&prog_dir).env("RUSTC_BOOTSTRAP","1")
+            .args(["run", "1.85.0", "cargo", "rustc", "--release", "--lib", "--crate-type", "staticlib", "--locked",
+                   "--features", "minux", "--target", "i386.json", "-Zbuild-std=core,compiler_builtins",
+                   "-Zbuild-std-features=compiler-builtins-mem", "--target-dir"]).arg(&target);
+        run_step(log,cargo)?;
+        objects.push(target.join("i386/release/libquill.a"));
+    }
     if name == "desktop" {
         objects.push(desktop_assets(log, tc, out_dir)?);
     }

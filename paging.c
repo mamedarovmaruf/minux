@@ -33,10 +33,17 @@ static uint32_t *pte_slot(addrspace_t *as, uint32_t virt, int create, uint32_t f
     return &table[(virt >> 12) & 0x3FF];
 }
 
+/* x86 sets the accessed bit independently in each directory. Compare
+   table addresses, never mutable flags, when identifying shared tables. */
+static int shared_table(uint32_t pde, uint32_t kernel_pde) {
+    return (kernel_pde & PG_PRESENT) && (pde & PG_PRESENT) &&
+           (pde & ~0xFFFu) == (kernel_pde & ~0xFFFu);
+}
+
 /* A user space must not touch tables it shares with the kernel. */
 static int is_kernel_region(addrspace_t *as, uint32_t virt) {
     uint32_t k = kernel_as.dir[virt >> 22];
-    return as != &kernel_as && (k & PG_PRESENT) && as->dir[virt >> 22] == k;
+    return as != &kernel_as && shared_table(as->dir[virt >> 22], k);
 }
 
 int paging_map(addrspace_t *as, uint32_t virt, uint32_t phys, uint32_t flags) {
@@ -128,7 +135,7 @@ void paging_space_destroy(addrspace_t *as) {
     /* Only tables with PG_USER were created for this space; kernel ones are shared. */
     for (uint32_t i = 0; i < PDE_COUNT; i++) {
         uint32_t pde = as->dir[i];
-        if (pde == kernel_as.dir[i] || !(pde & PG_PRESENT)) continue;
+        if (!(pde & PG_PRESENT) || shared_table(pde, kernel_as.dir[i])) continue;
         uint32_t *table = (uint32_t *)(uintptr_t)(pde & ~0xFFFu);
         for (uint32_t j = 0; j < 1024; j++)
             if (table[j] & PG_PRESENT) pmm_free(table[j] & ~0xFFFu);

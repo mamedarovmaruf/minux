@@ -21,6 +21,7 @@ static const uint32_t accents[] = {0x65baff, 0x9e91ff, 0xff86ac, 0xffba70, 0x54d
 
 #define R(x,y,w,h) ((Rect){(x),(y),(w),(h)})
 #define ICON R(20,68,104,116)
+#define QUILL_ICON R(244,68,104,116)
 #define FILE_ICON R(132,68,104,116)
 #define TOP_GEAR R(width-108,0,48,48)
 #define TOP_POWER R(width-56,0,48,48)
@@ -53,6 +54,10 @@ static enum window top_visible(void) {
 }
 
 static void focus_window(enum window id) {
+    if (focus >= CLIENT && focus != id) {
+        struct win_event blur = {{INPUT_BLUR,0,0},-1,-1};
+        wm_send(clients[focus-CLIENT].serial,&blur);
+    }
     focus = id;
     if (id == BROWSER) {
         files_refresh();
@@ -357,6 +362,10 @@ void compose(void) {
     terminal_icon(72,110,66);
     centered(MOS,R(20,148,104,30),0x19191c);
     centered(MOS,R(20,147,104,30),0xffffff);
+    if (inside(QUILL_ICON)) tint(QUILL_ICON,18,0x709ad1,44);
+    quill_icon(296,110);
+    centered(QUILL,R(244,148,104,30),0x19191c);
+    centered(QUILL,R(244,147,104,30),0xffffff);
     if (inside(FILE_ICON)) tint(FILE_ICON,18,0x709ad1,44);
     folder_icon(184,110,66);
     centered(FILES,R(132,148,104,30),0x19191c);
@@ -370,6 +379,11 @@ static enum window under_pointer(void) {
     for (int i = WINDOW_COUNT-1; i > 0; i--)
         if (visible(order[i]) && inside(windows[order[i]])) return order[i];
     return NONE;
+}
+
+static void launch_quill(const char *file) {
+    int pid = file ? sys_spawn_file("quill",file) : sys_spawn("quill");
+    if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
 }
 
 static void click(void) {
@@ -408,7 +422,11 @@ static void click(void) {
         if (inside(button(r,CLOSE))) {
             if (id == SHELL && screen.mode != TTY_SHELL)
                 sys_tty_input(0x18);
-            else close_window(id);
+            else if (id >= CLIENT) {
+                /* Ask first. Only the client knows whether it can discard edits. */
+                struct win_event close = {{INPUT_CLOSE,0,1},-1,-1};
+                wm_send(clients[id-CLIENT].serial,&close);
+            } else close_window(id);
         } else if (inside(button(r,MINIMIZE))) {
             minimized[id] = 1;
             focus_window(top_visible());
@@ -424,7 +442,9 @@ static void click(void) {
             grab_x = mx-r.x;
             grab_y = my-r.y;
         } else if (id == BROWSER) {
-            enum label app = files_click(r,mx,my);
+            const char *file;
+            enum label app = files_click(r,mx,my,&file);
+            if (app == QUILL) launch_quill(file);
             if (app == DEMO) {
                 int pid = sys_spawn("windemo");
                 if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
@@ -445,10 +465,21 @@ static void click(void) {
         }
     } else if (inside(ICON)) activate(SHELL);
     else if (inside(FILE_ICON)) activate(BROWSER);
+    else if (inside(QUILL_ICON)) launch_quill(0);
 }
 
 static void handle(struct input_event e) {
     static uint32_t button_owner[3], key_owner[512];
+    /* Finish a captured selection even if the pointer left the client. */
+    if (e.type == INPUT_BUTTON && !e.value && e.code == BTN_LEFT &&
+        button_owner[BTN_LEFT] && focus >= CLIENT &&
+        clients[focus-CLIENT].serial == button_owner[BTN_LEFT]) {
+        Rect r = content(windows[focus]);
+        struct win_event up = {e,clamp(mx-r.x,0,r.w-1),clamp(my-r.y,0,r.h-1)};
+        wm_send(button_owner[BTN_LEFT],&up);
+        button_owner[BTN_LEFT] = 0;
+        return;
+    }
     int blocked = popup != CLOSED || drag != NONE;
     if (e.value && e.type == INPUT_BUTTON && e.code <= BTN_MIDDLE) button_owner[e.code] = 0;
     if (e.value && e.type == INPUT_KEY && e.code < 512) key_owner[e.code] = 0;
@@ -527,6 +558,7 @@ static void invalidate(struct state *old) {
     }
     hover(old,ICON);
     hover(old,FILE_ICON);
+    hover(old,QUILL_ICON);
     hover(old,TOP_GEAR);
     hover(old,TOP_POWER);
     if (old->popup != popup) {

@@ -9,7 +9,7 @@ enum label {
     MINUX, DESKTOP, MOS, SETTINGS, ACCENT, APPEARANCE, RESTART, POWEROFF,
     ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
     WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LIGHT, DARK,
-    FILES, APPS, NAME, BYTES, EMPTY, DISK_ERROR, USE_MINO, DEMO, NO_TASK, NO_MEMORY, LABEL_COUNT
+    FILES, APPS, NAME, BYTES, EMPTY, DISK_ERROR, QUILL, DEMO, NO_TASK, NO_MEMORY, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -51,6 +51,7 @@ void stroke(int x, int y, int dx, int dy, int weight, uint32_t color);
 void ascii_text(const char *text, int x, int cy, uint32_t color);
 void label(enum label id, int x, int center_y, uint32_t color);
 void centered(enum label id, Rect r, uint32_t color);
+void quill_icon(int x, int y);
 void terminal_icon(int x, int y, int size);
 void gear(int x, int y, uint32_t color, uint32_t bg);
 void power_icon(int x, int y, uint32_t color, uint32_t bg);

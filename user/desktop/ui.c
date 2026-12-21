@@ -369,9 +369,7 @@ void centered(enum label id, Rect r, uint32_t c) {
 
 extern const uint8_t _binary_mos24_rgba_start[], _binary_mos42_rgba_start[], _binary_mos66_rgba_start[];
 
-void terminal_icon(int x, int y, int size) {
-    const uint8_t *p = size == 24 ? _binary_mos24_rgba_start :
-                       size == 42 ? _binary_mos42_rgba_start : _binary_mos66_rgba_start;
+static void app_icon(int x, int y, int size, const uint8_t *p) {
     x -= size/2;
     y -= size/2;
     if (size >= 42) shadow((Rect){x,y,size,size},size/4);
@@ -379,6 +377,17 @@ void terminal_icon(int x, int y, int size) {
     for (int j = 0; j < size; j++)
         for (int i = 0; i < size; i++, p += 4)
             if (p[3]) pixel(x+i,y+j,rgb(p),p[3]);
+}
+
+void quill_icon(int x, int y) {
+    extern const uint8_t _binary_quill66_rgba_start[];
+    app_icon(x,y,66,_binary_quill66_rgba_start);
+}
+
+void terminal_icon(int x, int y, int size) {
+    const uint8_t *p = size == 24 ? _binary_mos24_rgba_start :
+                       size == 42 ? _binary_mos42_rgba_start : _binary_mos66_rgba_start;
+    app_icon(x,y,size,p);
 }
 
 void gear(int x, int y, uint32_t c, uint32_t bg) {

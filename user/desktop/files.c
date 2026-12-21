@@ -6,7 +6,7 @@
 #define ROWS 8
 #define SIDE 184
 static struct fat_entry entries[ROWS];
-static int apps, page, count, more, error, hint;
+static int apps, page, count, more, error;
 static int selected = -1, last = -1;
 static uint32_t when;
 
@@ -18,7 +18,6 @@ void files_cancel_click(void) { last = -1; }
 void files_refresh(void) {
     files_cancel_click();
     selected = -1;
-    hint = 0;
     if (apps) return;
     uint32_t cursor = 0;
     int seen = 0, rc;
@@ -112,7 +111,6 @@ void files_draw(Rect r) {
         }
     }
     if (apps) return;
-    if (hint) label(USE_MINO,left,r.y+r.h-26,MUTED);
     for (int i = 0; i < 2; i++) {
         if (!(i ? more : page)) continue;
         Rect t = arrow(r,i);
@@ -127,7 +125,8 @@ static int hit(Rect r, int x, int y) {
     return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h;
 }
 
-enum label files_click(Rect r, int x, int y) {
+enum label files_click(Rect r, int x, int y, const char **file) {
+    *file = 0;
     for (int i = 0; i < 2; i++) {
         if (hit(section(r,i),x,y)) {
             apps = i;
@@ -146,8 +145,6 @@ enum label files_click(Rect r, int x, int y) {
     last = -1;
     if (selected >= 0) damage(row(r,selected));
     selected = -1;
-    if (hint) damage((Rect){r.x+SIDE,r.y+r.h-44,r.w-SIDE,44});
-    hint = 0;
     for (int i = 0; i < rows(); i++) {
         if (!hit(row(r,i),x,y)) continue;
         selected = i;
@@ -157,8 +154,11 @@ enum label files_click(Rect r, int x, int y) {
             if (apps) return programs[i];
             const char *name = entries[i].name;
             int len = kstrlen(name);
-            hint = len > 4 && !kstrcmp(name+len-4, ".TXT");
-            damage((Rect){r.x+SIDE,r.y+r.h-44,r.w-SIDE,44});
+            if (len > 4 && name[len-4] == '.' &&
+                (name[len-3]|32) == 't' && (name[len-2]|32) == 'x' && (name[len-1]|32) == 't') {
+                *file = name;
+                return QUILL;
+            }
         } else {
             last = i;
             when = now;

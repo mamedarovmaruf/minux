@@ -6,6 +6,6 @@ void folder_icon(int x, int y, int size);
 void files_refresh(void);
 void files_reset(void);
 void files_draw(Rect r);
-enum label files_click(Rect r, int x, int y);
+enum label files_click(Rect r, int x, int y, const char **file);
 void files_cancel_click(void);
 #endif
