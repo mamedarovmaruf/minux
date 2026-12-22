@@ -1,3 +1,8 @@
+
+<img width="1774" height="887" alt="minuxos" src="https://github.com/user-attachments/assets/73f1d2cf-6f3e-4758-bcbc-1187f661da44" />
+
+
+
 # minux
 
 An educational monolithic hobby kernel for x86 (32-bit), written in C and NASM.
