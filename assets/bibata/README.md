@@ -1,4 +1,4 @@
-# Bibata Modern Ice — left_ptr
+# Bibata Modern Ice and Modern Classic — left_ptr
 
 Copyright (C) 2018 Abdulkaiz Khatri (ful1e5)
 
@@ -12,6 +12,9 @@ GPL version 3 or later notice and warranty disclaimer. Minux retains its own
   `svg/modern/left_ptr.svg` (`svg/groups/modern/left_ptr.svg`).
 - The converter applies the `Bibata-Modern-Ice` substitutions from
   `render.json` in memory. The fill is white and the outline is black.
+  For `Bibata-Modern-Classic`, the same file specifies the inverse palette
+  (black fill, white outline). The desktop inverts only the grayscale byte
+  of the shared Ice raster, keeping the original coverage and hotspot.
 - The hotspot in `configs/normal/x.build.toml`, section `[cursors.left_ptr]`,
   is (55, 17) on the original 256 × 256 canvas. Scaling to 32 × 32 and
   rounding to the nearest pixel gives (7, 2). The canvas is not cropped.

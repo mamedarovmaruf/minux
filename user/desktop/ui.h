@@ -23,7 +23,9 @@ struct palette {
     uint32_t text, muted, panel, surface, edge, hover, danger;
 };
 extern const struct palette *theme;
-extern int light, theme_failed;
+extern int light, theme_failed, classic, cursor_failed;
+void choose_cursor(int next);
+void bibata(int x, int y, int dark);
 void choose_theme(int next);
 #define TEXT (theme->text)
 #define MUTED (theme->muted)

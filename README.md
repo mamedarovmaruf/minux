@@ -142,7 +142,7 @@ Click the folder on the desktop or dock to open, raise or restore the same **Ф�
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
-- `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the existing [Bibata Modern Ice](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
+- `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the selected [Bibata Modern](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
 - `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
 - Reboot uses `SYS_REBOOT`. `SYS_POWEROFF` requests ACPI shutdown on QEMU's default i440FX/PIIX4 machine. Unsupported hardware gets an error. The MOS `halt` command still stops the CPU.
 
@@ -279,7 +279,7 @@ On Fedora, install both desktop fonts before building:
 sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts
 ```
 
-In **Настройки → Оформление**, choose Светлая or Тёмная (default). The desktop saves the theme in `MINUX.THM` separately from the wallpaper.
+In **Настройки → Оформление**, choose Светлая or Тёмная (default). Select Bibata Modern Ice (default) or Modern Classic in the same window. The desktop saves the theme in `MINUX.THM` and the cursor in `MINUX.CUR` independently of the wallpaper.
 
 ### Wallpapers and the FAT16 gallery
 

@@ -28,8 +28,16 @@ static const struct palette themes[] = {
     {0x27272a,0x59595d,0xf2f1ed,0xfffefa,0xc4c3bf,0xe0dfdb,0xaa2738}
 };
 const struct palette *theme = themes;
-int light, theme_failed;
+int light, theme_failed, classic, cursor_failed;
+#define CURSOR_FILE "MINUX.CUR"
 #define THEME_FILE "MINUX.THM"
+
+static int save_choice_failed(const char *file, int next) {
+    char value = '0'+next, old[2];
+    int n = fat_read(file,0,old,sizeof(old));
+    return !(n == FAT_ERR_NOTFOUND || (n == 1 && (old[0]=='0' || old[0]=='1'))) ||
+           fat_write(file,&value,1) != FAT_OK;
+}
 
 void choose_theme(int next) {
     if (next == light && !theme_failed) return;
@@ -38,10 +46,13 @@ void choose_theme(int next) {
         theme = &themes[light];
         damage((Rect){0,0,width,height});
     }
-    char value = '0'+next, old[2];
-    int n = fat_read(THEME_FILE,0,old,sizeof(old));
-    theme_failed = !(n == FAT_ERR_NOTFOUND || (n == 1 && (old[0]=='0' || old[0]=='1'))) ||
-                   fat_write(THEME_FILE,&value,1) != FAT_OK;
+    theme_failed = save_choice_failed(THEME_FILE,next);
+}
+
+void choose_cursor(int next) {
+    if (next == classic && !cursor_failed) return;
+    classic = next;
+    cursor_failed = save_choice_failed(CURSOR_FILE,next);
 }
 
 static uint32_t mix(uint32_t bg, uint32_t fg, unsigned alpha) {
@@ -275,6 +286,7 @@ int ui_init(void) {
         return 0;
 
     char saved[2];
+    classic = fat_read(CURSOR_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
     light = fat_read(THEME_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
     theme = &themes[light];
     char name[13] = {0};
@@ -368,15 +380,20 @@ static void resize_pointer(int x, int y, int edges) {
     }
 }
 
-static void draw_cursor(int x, int y, int edges) {
-    if (edges) resize_pointer(x,y,edges);
-    else /* Bibata Modern Ice, composited last and clipped by pixel(). */
+/* Bibata Modern Classic swaps Ice's black and white, preserving alpha. */
+void bibata(int x, int y, int dark) {
+    unsigned invert = dark ? 255 : 0;
     for (int j = 0; j < POINTER_SIZE; j++)
         for (int i = 0; i < POINTER_SIZE; i++) {
             uint16_t p = pointer_pixels[j][i];
             if (p) pixel(x + i - POINTER_HOT_X, y + j - POINTER_HOT_Y,
-                         (p & 255) * 0x010101, p >> 8);
+                         ((p & 255) ^ invert) * 0x010101, p >> 8);
         }
+}
+
+static void draw_cursor(int x, int y, int edges) {
+    if (edges) resize_pointer(x,y,edges);
+    else bibata(x,y,classic);
 }
 
 /* During a BMP read, frame temporarily contains file bytes. Recompose only
