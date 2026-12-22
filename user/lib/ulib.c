@@ -124,6 +124,12 @@ int  keyboard_has_char(void) { return sc(SYS_HAS_CHAR, 0, 0, 0, 0); }
 
 int fat_readdir(uint32_t *cursor, struct fat_entry *out) { return sc(SYS_FAT_READDIR, P(cursor), P(out), 0, 0); }
 int fat_create(const char *name) { return sc(SYS_FAT_CREATE, P(name), 0, 0, 0); }
+int fat_rename(const char *name, const char *dest) {
+    return sc(SYS_FAT_RENAME, P(name), P(dest), 0, 0);
+}
+int fat_copy(const char *name, const char *dest) {
+    return sc(SYS_FAT_COPY, P(name), P(dest), 0, 0);
+}
 int fat_remove(const char *name) { return sc(SYS_FAT_REMOVE, P(name), 0, 0, 0); }
 int fat_read(const char *name, uint32_t offset, void *buf, uint32_t len) {
     return sc(SYS_FAT_READ, P(name), offset, P(buf), len);

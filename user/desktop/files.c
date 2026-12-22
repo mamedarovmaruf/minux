@@ -9,11 +9,19 @@ static struct fat_entry entries[ROWS];
 static int apps, page, count, more, error;
 static int selected = -1, last = -1;
 static uint32_t when;
+static enum { IDLE, OPTIONS, EDIT, REMOVE } mode;
+static enum label operation, message;
+static Rect menu;
+static int replace;
+/* Keep one excess character so overlong input cannot become a valid prefix. */
+static char draft[FAT_NAME_MAX+2];
+static void draw_overlay(Rect r);
 
 void files_cancel_click(void) { last = -1; }
 
 void files_refresh(void) {
     files_cancel_click();
+    mode = IDLE;
     selected = -1;
     if (apps) {
         count = app_count() - page*ROWS;
@@ -38,6 +46,7 @@ void files_refresh(void) {
 }
 
 void files_reset(void) {
+    mode = IDLE;
     apps = page = 0;
     files_cancel_click();
 }
@@ -111,14 +120,155 @@ void files_draw(Rect r) {
         stroke(t.x+17-dx/2,t.y+10,dx,6,1,TEXT);
         stroke(t.x+17-dx/2,t.y+22,dx,-6,1,TEXT);
     }
+    draw_overlay(r);
 }
 
 static int hit(Rect r, int x, int y) {
     return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h;
 }
 
+static int reserved(const char *name) {
+    return !kstrcmp(name,"MINUX.THM") || !kstrcmp(name,"MINUX.WAL") ||
+           !kstrcmp(name,"MINUX.LAY");
+}
+
+static Rect menu_item(int i) {
+    return (Rect){menu.x+5,menu.y+5+i*36,menu.w-10,36};
+}
+
+static Rect dialog(Rect r) {
+    return (Rect){r.x+(r.w-364)/2,r.y+(r.h-188)/2,364,188};
+}
+
+static Rect action(Rect d, int confirm) {
+    return (Rect){d.x+14+confirm*172,d.y+138,164,36};
+}
+
+static void draw_overlay(Rect r) {
+    if (mode == IDLE) return;
+    Rect d = mode == OPTIONS ? menu : dialog(r);
+    shadow(d,12);
+    box(d,12,EDGE);
+    box((Rect){d.x+1,d.y+1,d.w-2,d.h-2},11,PANEL);
+    if (mode == OPTIONS) {
+        for (int i = 0; i < 3; i++) {
+            Rect t = menu_item(i);
+            label(RENAME_FILE+i,t.x+12,t.y+18,i == 2 ? DANGER : TEXT);
+        }
+        return;
+    }
+    label(mode == REMOVE ? ASK_DELETE : operation,d.x+18,d.y+26,TEXT);
+    ascii_text(entries[selected].name,d.x+18,d.y+52,mode == REMOVE ? TEXT : MUTED);
+    if (mode != REMOVE) {
+        box((Rect){d.x+14,d.y+68,d.w-28,36},7,INK);
+        if (replace) tint((Rect){d.x+22,d.y+74,4+8*(int)kstrlen(draft),24},4,accent,85);
+        ascii_text(draft,d.x+24,d.y+86,TEXT);
+        box((Rect){d.x+25+8*(int)kstrlen(draft),d.y+76,2,20},0,accent);
+        ascii_text("8.3",d.x+d.w-52,d.y+86,MUTED);
+    }
+    if (message != LABEL_COUNT) label(message,d.x+18,d.y+120,DANGER);
+    box(action(d,0),8,INK);
+    centered(CANCEL,action(d,0),TEXT);
+    tint(action(d,1),8,mode == REMOVE ? DANGER : accent,65);
+    centered(operation,action(d,1),mode == REMOVE ? DANGER : TEXT);
+}
+
+void files_dismiss(Rect r) {
+    files_cancel_click();
+    if (mode == IDLE) return;
+    mode = IDLE;
+    damage(r);
+}
+
+void files_right_click(Rect r, int x, int y) {
+    files_dismiss(r);
+    if (apps || error) return;
+    for (int i = 0; i < count; i++) {
+        if (!hit(row(r,i),x,y) || reserved(entries[i].name)) continue;
+        selected = i;
+        menu = (Rect){x,y,184,118};
+        if (x+menu.w > r.x+r.w-10) menu.x = r.x+r.w-10-menu.w;
+        if (y+menu.h > r.y+r.h-10) menu.y = r.y+r.h-10-menu.h;
+        mode = OPTIONS;
+        damage(r);
+        return;
+    }
+}
+
+static void begin(int index) {
+    operation = RENAME_FILE+index;
+    mode = operation == DELETE_FILE ? REMOVE : EDIT;
+    message = LABEL_COUNT;
+    const char *src = entries[selected].name;
+    int n = 0;
+    while (src[n] && src[n] != '.') n++;
+    int base = operation == COPY_FILE && n > 6 ? 6 : n;
+    kmemcpy(draft,src,base);
+    if (operation == COPY_FILE) {
+        draft[base++] = '_';
+        draft[base++] = '1';
+    }
+    kmemcpy(draft+base,src+n,kstrlen(src+n)+1);
+    replace = 1;
+}
+
+static void submit(void) {
+    const char *src = entries[selected].name;
+    if (reserved(src) || (mode == EDIT && reserved(draft))) {
+        message = RESERVED_FILE;
+        replace = 1;
+        return;
+    }
+    int rc = mode == REMOVE ? fat_remove(src) :
+             operation == COPY_FILE ? fat_copy(src,draft) : fat_rename(src,draft);
+    if (rc == FAT_OK) files_refresh();
+    else {
+        message = rc == FAT_ERR_EXISTS ? NAME_TAKEN :
+                  rc == FAT_ERR_NAME ? BAD_NAME :
+                  rc == FAT_ERR_FULL ? NO_SPACE :
+                  rc == FAT_ERR_NOTFOUND ? MISSING_FILE : IO_ERROR;
+        replace = 1;
+    }
+}
+
+void files_char(Rect r, int ch) {
+    if (mode == IDLE) return;
+    if (ch == 27) { files_dismiss(r); return; }
+    if (mode != EDIT) return;
+    int n = kstrlen(draft);
+    if (ch == '\n' || ch == '\r') submit();
+    else if (ch == '\b') {
+        if (n) draft[n-1] = 0;
+        replace = 0;
+        message = LABEL_COUNT;
+    } else if (ch >= 32 && ch <= 126) {
+        if (replace) n = 0;
+        replace = 0;
+        if (n < FAT_NAME_MAX+1) {
+            draft[n] = ch >= 'a' && ch <= 'z' ? ch-'a'+'A' : ch;
+            draft[n+1] = 0;
+        }
+        message = n >= FAT_NAME_MAX ? BAD_NAME : LABEL_COUNT;
+    }
+    damage(r);
+}
+
+static void overlay_click(Rect r, int x, int y) {
+    damage(r);
+    if (mode == OPTIONS) {
+        mode = IDLE;
+        for (int i = 0; i < 3; i++)
+            if (hit(menu_item(i),x,y)) { begin(i); break; }
+        return;
+    }
+    Rect d = dialog(r);
+    if (hit(action(d,1),x,y)) submit();
+    else if (hit(action(d,0),x,y) || !hit(d,x,y)) mode = IDLE;
+}
+
 const struct app *files_click(Rect r, int x, int y, const char **file) {
     *file = 0;
+    if (mode != IDLE) { overlay_click(r,x,y); return 0; }
     for (int i = 0; i < 2; i++) {
         if (hit(section(r,i),x,y)) {
             if (apps != i) page = 0;
