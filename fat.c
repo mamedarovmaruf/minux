@@ -1,5 +1,6 @@
 #include "fat.h"
 #include "ata.h"
+#include "kheap.h"
 #include "kstring.h"
 
 #define SECTOR_SIZE         512
@@ -137,10 +138,16 @@ static int fat_set(uint32_t c, uint32_t value) {
         return -1;
     }
     uint32_t i = off % SECTOR_SIZE;
+    uint8_t lo = fatbuf.raw[i], hi = fatbuf.raw[i+1];
     fatbuf.raw[i] = (uint8_t)(value & 0xFF);
     fatbuf.raw[i + 1] = (uint8_t)((value >> 8) & 0xFF);
     for (uint32_t k = 0; k < fs.nfats; k++) {
         if (ata_write(lba + k * fs.fat_sectors, fatbuf.raw) < 0) {
+            /* Restore the primary and any mirrors already written. */
+            fatbuf.raw[i] = lo;
+            fatbuf.raw[i+1] = hi;
+            for (uint32_t j = 0; j <= k; j++)
+                ata_write(lba + j * fs.fat_sectors, fatbuf.raw);
             fatbuf_lba = 0xFFFFFFFF;
             return -1;
         }
@@ -182,18 +189,34 @@ static int free_chain(uint32_t c) {
     return 0;
 }
 
-static int write_clusters(const uint8_t *data, uint32_t len, uint32_t *first_out) {
+/* Stream from either memory or an existing chain. Never publish a partial copy. */
+static int write_clusters(const uint8_t *data, uint32_t source, uint32_t len, uint32_t *first_out) {
     *first_out = 0;
     if (len == 0) {
         return FAT_OK;
     }
 
-    uint32_t need = (len + fs.cluster_bytes - 1) / fs.cluster_bytes;
+    uint32_t need = 1 + (len - 1) / fs.cluster_bytes;
     uint32_t first = 0;
     uint32_t prev = 0;
     uint32_t done = 0;
 
     for (uint32_t i = 0; i < need; i++) {
+        uint32_t next = 0;
+        if (!data) {
+            if (!cluster_ok(source)) {
+                free_chain(first);
+                return FAT_ERR_CORRUPT;
+            }
+            if (fat_get(source, &next) < 0) {
+                free_chain(first);
+                return FAT_ERR_IO;
+            }
+            if (i+1 < need ? !cluster_ok(next) : next < 0xFFF8) {
+                free_chain(first);
+                return FAT_ERR_CORRUPT;
+            }
+        }
         uint32_t c;
         int r = alloc_cluster(&c);
         if (r < 0) {
@@ -214,7 +237,16 @@ static int write_clusters(const uint8_t *data, uint32_t len, uint32_t *first_out
             uint32_t remaining = len - done;
             uint32_t lba = cluster_lba(c) + s;
             int wr;
-            if (remaining >= SECTOR_SIZE) {
+            if (!data) {
+                if (ata_read(cluster_lba(source) + s, databuf.raw) < 0) {
+                    free_chain(first);
+                    return FAT_ERR_IO;
+                }
+                if (remaining < SECTOR_SIZE)
+                    kmemset(databuf.raw + remaining, 0, SECTOR_SIZE - remaining);
+                wr = ata_write(lba, databuf.raw);
+                done += remaining < SECTOR_SIZE ? remaining : SECTOR_SIZE;
+            } else if (remaining >= SECTOR_SIZE) {
                 wr = ata_write(lba, data + done);
                 done += SECTOR_SIZE;
             } else {
@@ -228,6 +260,7 @@ static int write_clusters(const uint8_t *data, uint32_t len, uint32_t *first_out
                 return FAT_ERR_IO;
             }
         }
+        source = next;
         prev = c;
     }
 
@@ -309,7 +342,7 @@ static int to_83(const char *name, uint8_t out[11]) {
             out[base++] = (uint8_t)c;
         }
     }
-    return base ? 0 : -1;
+    return base && (!in_ext || ext) ? 0 : -1;
 }
 
 static void from_83(const uint8_t *n, char *out) {
@@ -701,7 +734,7 @@ int fat_write(const char *name, const void *data, uint32_t len) {
     }
 
     uint32_t first;
-    r = write_clusters(data, len, &first);
+    r = write_clusters(data, 0, len, &first);
     if (r < 0) {
         return r;
     }
@@ -801,7 +834,7 @@ int fat_append(const char *name, const void *data, uint32_t len) {
     uint32_t rest = len - fill;
     if (rest) {
         uint32_t first;
-        r = write_clusters(src + fill, rest, &first);
+        r = write_clusters(src + fill, 0, rest, &first);
         if (r < 0) {
             return r;
         }
@@ -820,6 +853,55 @@ int fat_append(const char *name, const void *data, uint32_t len) {
         return FAT_ERR_IO;
     }
     return FAT_OK;
+}
+
+static int transfer(const char *name, const char *dest, int copy) {
+    int r = not_ready();
+    if (r) return r;
+    uint8_t src[11], dst[11];
+    if (to_83(name, src) < 0 || to_83(dest, dst) < 0) return FAT_ERR_NAME;
+
+    struct loc hit, slot, unused;
+    int space, ignored;
+    r = scan_root(dst, &hit, &slot, &space);
+    if (r < 0) return r;
+    if (r) return FAT_ERR_EXISTS;
+    r = scan_root(src, &hit, &unused, &ignored);
+    if (r < 0) return r;
+    if (!r) return FAT_ERR_NOTFOUND;
+    struct dir_entry *e = &dirbuf.ent[hit.idx];
+    if (e->attr & ATTR_DIR) return FAT_ERR_ISDIR;
+    if (!copy) {
+        kmemcpy(e->name, dst, 11);
+        if (ata_write(hit.lba, dirbuf.raw) == 0) return FAT_OK;
+        kmemcpy(e->name, src, 11);
+        ata_write(hit.lba, dirbuf.raw);
+        return FAT_ERR_IO;
+    }
+    if (!space) return FAT_ERR_FULL;
+    uint32_t first, size = e->size;
+    r = write_clusters(0, e->cluster_lo, size, &first);
+    if (r < 0) return r;
+    if (ata_read(slot.lba, dirbuf.raw) < 0) {
+        free_chain(first);
+        return FAT_ERR_IO;
+    }
+    init_entry(&dirbuf.ent[slot.idx], dst, first, size);
+    if (ata_write(slot.lba, dirbuf.raw) < 0) {
+        /* A failed flush can mean the directory sector actually reached disk. */
+        if (ata_read(slot.lba, dirbuf.raw) == 0 &&
+            !name_eq(dirbuf.ent[slot.idx].name, dst)) free_chain(first);
+        return FAT_ERR_IO;
+    }
+    return FAT_OK;
+}
+
+int fat_rename(const char *name, const char *dest) {
+    return transfer(name, dest, 0);
+}
+
+int fat_copy(const char *name, const char *dest) {
+    return transfer(name, dest, 1);
 }
 
 int fat_remove(const char *name) {
@@ -847,15 +929,43 @@ int fat_remove(const char *name) {
     if (e->attr & ATTR_DIR) {
         return FAT_ERR_ISDIR;
     }
-    uint32_t start = e->cluster_lo;
+    /* Save links before touching FAT. Syscalls serialize access to these
+       buffers, so no allocator can reuse the clusters before commit. */
+    uint32_t count = e->size ? 1 + (e->size - 1) / fs.cluster_bytes : 0;
+    if (count > fs.clusters) return FAT_ERR_CORRUPT;
+    uint16_t *chain = kmalloc((count + 1) * sizeof(*chain));
+    if (!chain) return FAT_ERR_FULL;
+    uint32_t c = e->cluster_lo;
+    for (uint32_t i = 0; i < count; i++) {
+        chain[i] = c;
+        if (!cluster_ok(c)) { r = FAT_ERR_CORRUPT; goto done; }
+        if (fat_get(c, &c) < 0) { r = FAT_ERR_IO; goto done; }
+    }
+    if (count ? c < 0xFFF8 : c != 0) { r = FAT_ERR_CORRUPT; goto done; }
+    chain[count] = c;
+
+    uint32_t changed = 0;
+    r = FAT_ERR_IO;
+    /* Unlink first so even an interruption cannot expose freed clusters. */
     e->name[0] = ENTRY_FREE;
-    if (ata_write(hit.lba, dirbuf.raw) < 0) {
-        return FAT_ERR_IO;
+    if (ata_write(hit.lba, dirbuf.raw) < 0) goto rollback;
+    while (changed < count) {
+        c = chain[changed++];
+        if (fat_set(c, 0) < 0) goto rollback;
+        if (c < fs.hint) fs.hint = c;
     }
-    if (free_chain(start) < 0) {
-        return FAT_ERR_IO;
+    r = FAT_OK;
+    goto done;
+rollback:
+    while (changed) {
+        changed--;
+        if (fat_set(chain[changed], chain[changed+1]) < 0) fs.mounted = 0;
     }
-    return FAT_OK;
+    e->name[0] = n83[0];
+    if (fs.mounted) ata_write(hit.lba, dirbuf.raw);
+done:
+    kfree(chain);
+    return r;
 }
 
 int fat_get_info(struct fat_info *out) {

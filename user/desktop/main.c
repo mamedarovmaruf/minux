@@ -70,6 +70,7 @@ static void focus_window(enum window id) {
         struct win_event blur = {{INPUT_BLUR,0,0},-1,-1};
         wm_send(clients[focus-CLIENT].serial,&blur);
     }
+    if (focus == BROWSER && id != BROWSER) files_dismiss(windows[BROWSER]);
     focus = id;
     if (id == BROWSER) {
         files_refresh();
@@ -452,7 +453,7 @@ static void launch_shortcut(enum label id) {
 
 static void click(void) {
     if (popup != CLOSED || focus != BROWSER || !inside(windows[BROWSER]) ||
-        my < windows[BROWSER].y+40) files_cancel_click();
+        my < windows[BROWSER].y+40) files_dismiss(windows[BROWSER]);
     if (popup == MENU) {
         popup = inside(option(0)) ? CONFIRM_REBOOT : inside(option(1)) ? CONFIRM_OFF : CLOSED;
         return;
@@ -543,6 +544,12 @@ static void handle(struct input_event e) {
     int blocked = popup != CLOSED || drag != NONE || shortcut_active();
     if (e.value && e.type == INPUT_BUTTON && e.code <= BTN_MIDDLE) button_owner[e.code] = 0;
     if (e.value && e.type == INPUT_KEY && e.code < 512) key_owner[e.code] = 0;
+    if (e.type == INPUT_BUTTON && e.code == BTN_RIGHT && e.value && !blocked &&
+               under_pointer() == BROWSER && !inside(dock())) {
+        raise_window(BROWSER);
+        files_right_click(windows[BROWSER],mx,my);
+        return;
+    }
     /* Hit-test before a close/minimize can expose a different client. */
     if (e.type == INPUT_BUTTON) {
         enum window target = under_pointer();
@@ -571,7 +578,8 @@ static void handle(struct input_event e) {
     } else if (e.type == INPUT_CHAR) {
         if (popup != CLOSED) {
             if (e.value == 27) popup = CLOSED;
-        } else if (focus == SHELL) sys_tty_input(e.value);
+        } else if (focus == BROWSER) files_char(windows[BROWSER],e.value);
+        else if (focus == SHELL) sys_tty_input(e.value);
     }
     if (blocked || popup != CLOSED || drag || focus < CLIENT) return;
     struct win_event event = {e,-1,-1};

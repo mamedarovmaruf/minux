@@ -38,6 +38,8 @@ int fat_create(const char *name);
 int fat_read(const char *name, uint32_t offset, void *buf, uint32_t len);
 int fat_write(const char *name, const void *data, uint32_t len);
 int fat_append(const char *name, const void *data, uint32_t len);
+int fat_rename(const char *name, const char *dest);
+int fat_copy(const char *name, const char *dest);
 int fat_remove(const char *name);
 int fat_get_info(struct fat_info *out);
 const char *fat_strerror(int err);

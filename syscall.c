@@ -528,6 +528,16 @@ uint32_t syscall_handler(struct regs *r) {
         if (user_str_len(a, NAME_MAX_LEN) < 0) { ret = FAT_ERR_NAME; break; }
         ret = fat_create((const char *)(uintptr_t)a);
         break;
+    case SYS_FAT_RENAME:
+    case SYS_FAT_COPY:
+        if (user_str_len(a, FAT_NAME_MAX+1) < 0 || user_str_len(b, FAT_NAME_MAX+1) < 0) {
+            ret = FAT_ERR_NAME;
+            break;
+        }
+        ret = r->eax == SYS_FAT_COPY
+            ? fat_copy((const char *)(uintptr_t)a, (const char *)(uintptr_t)b)
+            : fat_rename((const char *)(uintptr_t)a, (const char *)(uintptr_t)b);
+        break;
     case SYS_FAT_REMOVE:
         if (user_str_len(a, NAME_MAX_LEN) < 0) { ret = FAT_ERR_NAME; break; }
         ret = fat_remove((const char *)(uintptr_t)a);
