@@ -11,16 +11,8 @@
 #define LABEL_H 32
 
 extern const uint8_t _binary_thumbs_rgb_start[], _binary_thumbs_rgb_end[];
-extern const uint8_t _binary_wall0_bin_start[], _binary_wall0_bin_end[];
-extern const uint8_t _binary_wall1_bin_start[], _binary_wall1_bin_end[];
-extern const uint8_t _binary_wall2_bin_start[], _binary_wall2_bin_end[];
-extern const uint8_t _binary_wall3_bin_start[], _binary_wall3_bin_end[];
-static const struct { const uint8_t *start, *end; } images[] = {
-    {_binary_wall0_bin_start, _binary_wall0_bin_end},
-    {_binary_wall1_bin_start, _binary_wall1_bin_end},
-    {_binary_wall2_bin_start, _binary_wall2_bin_end},
-    {_binary_wall3_bin_start, _binary_wall3_bin_end}
-};
+extern const uint8_t _binary_walls_bin_start[], _binary_walls_bin_end[];
+char wallpaper_name[13];
 int wallpaper, save_failed;
 #define PREF_FILE "MINUX.WAL"
 extern const uint8_t _binary_labels_gray_start[], _binary_labels_gray_end[];
@@ -69,82 +61,206 @@ static uint32_t rgb(const uint8_t *p) {
     return (p[0] << 16) | (p[1] << 8) | p[2];
 }
 
-/* The next full composition replaces frame, so it can hold the decoded
-   RGB temporarily. No other full-size image buffer is allocated. */
-static int load_wall(int index) {
-    if ((unsigned)index >= 4) return 0;
-    const uint8_t *src = images[index].start, *end = images[index].end;
-    uint8_t *pixels = (uint8_t *)frame, px[3] = {0};
-    unsigned n = 0;
-    while (src < end) {
-        unsigned op = *src++, run = 1;
-        if (op >= 128) run = op - 127;
-        else if (op == 127) {
-            if (end-src < 3) return 0;
-            for (int j = 0; j < 3; j++) px[j] = *src++;
-        } else {
-            if (op >= 125) return 0;
-            for (int j = 2; j >= 0; j--, op /= 5) px[j] += (int)(op % 5) - 2;
-        }
-        if (run > WALL_W*WALL_H-n) return 0;
-        while (run--) {
-            for (int j = 0; j < 3; j++) pixels[3*n+j] = px[j];
-            n++;
-        }
-    }
-    if (n != WALL_W*WALL_H) return 0;
-    /* Cover with a single scale. Center the crop. */
-    unsigned scale = width * WALL_H >= height * WALL_W
-                   ? (WALL_W << 16) / width : (WALL_H << 16) / height;
-    unsigned top = ((WALL_H << 16) - height * scale) / 2;
-    for (int y = 0; y < height; y++) {
-        unsigned sy = top + y * scale;
-        unsigned row = (sy >> 16) * WALL_W;
-        for (int x = 0; x < width; x++) {
-            unsigned sx = x * scale + (WALL_W * 65536u - width * scale) / 2;
-            const uint8_t *p = pixels + 3 * (row + (sx >> 16));
-            uint32_t color = rgb(p);
-            if (scale != 65536) {
-                /* Bilinear sampling for modes other than the built-in 1080p size. */
-                unsigned fx = (sx >> 8) & 255, fy = (sy >> 8) & 255;
-                unsigned step = (sx >> 16) < WALL_W-1 ? 3 : 0;
-                const uint8_t *q = (sy >> 16) < WALL_H-1 ? p + 3*WALL_W : p;
-                color = mix(mix(color, rgb(p+step), fx), mix(rgb(q), rgb(q+step), fx), fy);
+static uint32_t le32(const uint8_t *p) {
+    return p[0] | p[1]<<8 | p[2]<<16 | (uint32_t)p[3]<<24;
+}
+
+/* Source pixels live in frame only between input and the next full repaint.
+   Never write wall until the entire source has been validated. */
+struct bitmap {
+    const uint8_t *pixels;
+    unsigned w, h, stride;
+    int bottom_up, bgr;
+};
+
+static uint32_t sample(const struct bitmap *b, unsigned x, unsigned y) {
+    if (b->bottom_up) y = b->h-1-y;
+    const uint8_t *p = b->pixels + y*b->stride + x*3;
+    return b->bgr ? ((uint32_t)p[2]<<16 | p[1]<<8 | p[0]) : rgb(p);
+}
+
+/* Uniform cover scale, with a centered crop for both preview and desktop. */
+static void render_wall(const struct bitmap *b, uint32_t *dst, unsigned w, unsigned h) {
+    unsigned scale = w*b->h >= h*b->w ? (b->w<<16)/w : (b->h<<16)/h;
+    unsigned left = ((b->w<<16)-w*scale)/2, top = ((b->h<<16)-h*scale)/2;
+    for (unsigned y = 0; y < h; y++) {
+        unsigned sy = top+y*scale, iy = sy>>16, fy = (sy>>8)&255;
+        unsigned next_y = iy+1 < b->h ? iy+1 : iy;
+        for (unsigned x = 0; x < w; x++) {
+            unsigned sx = left+x*scale, ix = sx>>16, fx = (sx>>8)&255;
+            uint32_t color = sample(b,ix,iy);
+            if (fx || fy) {
+                unsigned next_x = ix+1 < b->w ? ix+1 : ix;
+                color = mix(mix(color,sample(b,next_x,iy),fx),
+                            mix(sample(b,ix,next_y),sample(b,next_x,next_y),fx),fy);
             }
-            wall[y * width + x] = color;
+            *dst++ = color;
         }
     }
+}
+
+static int load_wall(int index) {
+    if ((unsigned)index >= WALL_COUNT) return 0;
+    const uint8_t *src = _binary_walls_bin_start, *end = _binary_walls_bin_end;
+    for (int i = 0; i <= index; i++) {
+        if (end-src < 4) return 0;
+        unsigned len = le32(src);
+        src += 4;
+        if (len > (unsigned)(end-src)) return 0;
+        if (i == index) end = src+len;
+        else src += len;
+    }
+    damage((Rect){0,0,width,height});
+    uint8_t *out = (uint8_t *)frame;
+    unsigned remaining = WALL_W*WALL_H;
+    while (src < end) {
+        if (end-src < 7 || src[0] >= remaining) return 0;
+        int n = *src++;
+        for (int c = 0; c < 3; c++) {
+            int v = src[c]*65536 + 32768;
+            int step = n ? (src[c+3]-src[c])*65536/n : 0;
+            for (int i = 0; i <= n; i++, v += step) out[3*i+c] = v>>16;
+        }
+        remaining -= n+1;
+        out += 3*(n+1);
+        src += 6;
+    }
+    if (remaining) return 0;
+    struct bitmap b = {(uint8_t *)frame,WALL_W,WALL_H,WALL_W*3,0,0};
+    render_wall(&b,wall,width,height);
     wallpaper = index;
+    wallpaper_name[0] = 0;
     return 1;
 }
 
-/* Only replace our one-byte setting, never an unrelated user file. */
-static int read_choice(int *index) {
-    char value[2];
-    int n = fat_read(PREF_FILE, 0, value, sizeof(value));
+static uint32_t preview_pixels[GALLERY_ROWS][PREVIEW_W*PREVIEW_H];
+static uint32_t preview_id[GALLERY_ROWS];
+static int fallback, missing_source;
+
+/* BITMAPINFOHEADER, uncompressed BGR24. Bound dimensions before arithmetic. */
+static struct bitmap incoming;
+static unsigned received, total;
+
+void cancel_bmp(void) {
+    if (received) damage((Rect){0,0,width,height});
+    received = total = 0;
+}
+
+static enum label begin_bmp(const char *name) {
+    uint8_t buf[54];
+    int n = fat_read(name,0,buf,sizeof(buf));
+    if (n < 0) return n == FAT_ERR_NOTFOUND ? MISSING_FILE : IO_ERROR;
+    if (n != 54 || buf[0]!='B' || buf[1]!='M') return BAD_IMAGE;
+    if (le32(buf+14)!=40 || le32(buf+26)!=0x00180001 || le32(buf+30)!=0)
+        return UNSUPPORTED_IMAGE;
+    unsigned w = le32(buf+18), h = le32(buf+22);
+    int bottom_up = !(h & 0x80000000u);
+    if (!bottom_up) h = 0u-h;
+    if (!w || !h) return BAD_IMAGE;
+    if (w > WALL_W || h > WALL_H) return LARGE_IMAGE;
+    unsigned stride = (3*w+3)&~3u, bytes = stride*h;
+    if (le32(buf+10)!=54 || le32(buf+2)!=54+bytes ||
+        (le32(buf+34) && le32(buf+34)!=bytes)) return BAD_IMAGE;
+    total = bytes+54;
+    incoming = (struct bitmap){(uint8_t *)frame+54,w,h,stride,bottom_up,1};
+    kmemcpy(frame,buf,54);
+    received = 54;
+    return LABEL_COUNT;
+}
+
+/* Return to the event loop between IDE reads. Use the existing scene buffer
+   for staging, keeping the previous wall intact even on a short read. */
+static enum label read_bmp(const char *name, unsigned limit) {
+    if (!received) {
+        enum label error = begin_bmp(name);
+        if (error != LABEL_COUNT) return error;
+    }
+    unsigned chunk = total-received;
+    if (chunk > limit) chunk = limit;
+    int n = fat_read(name,received,(uint8_t *)frame+received,chunk+(received+chunk == total));
+    if (n < 0) return IO_ERROR;
+    if ((unsigned)n != chunk) return BAD_IMAGE;
+    received += chunk;
+    return received == total ? LABEL_COUNT : LOADING_IMAGE;
+}
+
+int bmp_progress(void) { return total ? received*100/total : 0; }
+
+/* Keep the original digit format. B<digit>:<8.3> also remembers which
+   built-in to restore if the custom file disappears or becomes invalid. */
+static int read_choice(int *index, char *name) {
+    char value[17];
+    int n = fat_read(PREF_FILE,0,value,sizeof(value));
     if (n == FAT_ERR_NOTFOUND) return 1;
-    if (n != 1 || value[0] < '0' || value[0] > '3') return 0;
-    *index = value[0] - '0';
+    if (n == 1 && value[0] >= '0' && value[0] <= '9') {
+        *index = value[0]-'0';
+        return 1;
+    }
+    if (n < 8 || n > 15 || value[0]!='B' || value[1]<'0' || value[1]>'9' ||
+        value[2]!=':' || value[n-4]!='.' || (value[n-3]|32)!='b' ||
+        (value[n-2]|32)!='m' || (value[n-1]|32)!='p') return 0;
+    for (int i = 3; i < n-4; i++)
+        if (value[i] <= ' ' || value[i]=='.' || value[i]=='/' || value[i]=='\\') return 0;
+    *index = value[1]-'0';
+    kmemcpy(name,value+3,n-3);
+    name[n-3] = 0;
     return 1;
+}
+
+static int save_choice(const char *value, unsigned len) {
+    char old[13];
+    int index;
+    return read_choice(&index,old) && fat_write(PREF_FILE,value,len) == FAT_OK;
 }
 
 void choose_wallpaper(int index) {
-    if (index == wallpaper && !save_failed) return;
-    if (index != wallpaper) {
-        damage((Rect){0,0,width,height});
-        if (!load_wall(index)) return;
+    if (index == wallpaper && !save_failed && !missing_source) return;
+    if (index != wallpaper && !load_wall(index)) { save_failed = 1; return; }
+    fallback = index;
+    missing_source = 0;
+    char value = '0'+index;
+    save_failed = !save_choice(&value,1);
+}
+
+enum label preview_bmp(const char *name, int slot, int apply) {
+    enum label error = read_bmp(name,32*1024);
+    if (error == LOADING_IMAGE) return error;
+    cancel_bmp();
+    if (error != LABEL_COUNT) return error;
+    struct bitmap b = incoming;
+    uint32_t id = 2166136261u;
+    for (unsigned i = 0; i < b.stride*b.h+54; i++)
+        id = (id ^ ((uint8_t *)frame)[i])*16777619u;
+    if (!apply) {
+        render_wall(&b,preview_pixels[slot],PREVIEW_W,PREVIEW_H);
+        preview_id[slot] = id;
+    } else {
+        if (id != preview_id[slot]) return CHANGED_IMAGE;
+        char value[16] = {'B','0'+fallback,':'};
+        unsigned len = kstrlen(name);
+        kmemcpy(value+3,name,len);
+        if (!save_choice(value,len+3)) return UNSAVED;
+        render_wall(&b,wall,width,height);
+        wallpaper = -1;
+        kmemcpy(wallpaper_name,name,len+1);
+        save_failed = 0;
     }
-    char value = '0' + index;
-    int previous;
-    save_failed = !read_choice(&previous) || fat_write(PREF_FILE, &value, 1) != FAT_OK;
+    return LABEL_COUNT;
+}
+
+void draw_bmp_preview(Rect r, int slot) {
+    if (!intersects(r)) return;
+    for (int y = 0; y < r.h; y++)
+        for (int x = 0; x < r.w; x++)
+            pixel(r.x+x,r.y+y,preview_pixels[slot][y*PREVIEW_H/r.h*PREVIEW_W+x*PREVIEW_W/r.w],255);
 }
 
 void thumbnail(Rect r, int index) {
     if (!intersects(r)) return;
     const uint8_t *p = _binary_thumbs_rgb_start + index*160*90*3;
-    for (int y = 0; y < 90; y++)
-        for (int x = 0; x < 160; x++, p += 3)
-            pixel(r.x+x,r.y+y,rgb(p),255);
+    for (int y = 0; y < r.h; y++)
+        for (int x = 0; x < r.w; x++)
+            pixel(r.x+x,r.y+y,rgb(p+3*(y*90/r.h*160+x*160/r.w)),255);
 }
 
 int ui_init(void) {
@@ -153,7 +269,7 @@ int ui_init(void) {
         mode.width > MAX_PIXELS / mode.height) return 0;
     width = mode.width;
     height = mode.height;
-    if ((uintptr_t)_binary_thumbs_rgb_end - (uintptr_t)_binary_thumbs_rgb_start != 4 * 160 * 90 * 3 ||
+    if ((uintptr_t)_binary_thumbs_rgb_end - (uintptr_t)_binary_thumbs_rgb_start != WALL_COUNT * 160 * 90 * 3 ||
         (uintptr_t)_binary_mono_gray_end - (uintptr_t)_binary_mono_gray_start != 96 * 8 * 16 ||
         (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LABEL_COUNT * LABEL_W * LABEL_H)
         return 0;
@@ -161,9 +277,18 @@ int ui_init(void) {
     char saved[2];
     light = fat_read(THEME_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
     theme = &themes[light];
-    int index = 0;
-    read_choice(&index);
-    if (!load_wall(index)) return 0;
+    char name[13] = {0};
+    read_choice(&fallback,name);
+    int loaded = name[0] && read_bmp(name,sizeof(frame)) == LABEL_COUNT;
+    cancel_bmp();
+    if (loaded) {
+        render_wall(&incoming,wall,width,height);
+        wallpaper = -1;
+        kmemcpy(wallpaper_name,name,sizeof(name));
+    } else {
+        missing_source = name[0] != 0;
+        if (!load_wall(fallback)) return 0;
+    }
     for (int i = 0; i < LABEL_COUNT; i++) {
         const uint8_t *p = _binary_labels_gray_start + i * LABEL_W * LABEL_H;
         for (int x = 0; x < LABEL_W; x++)
@@ -243,6 +368,44 @@ static void resize_pointer(int x, int y, int edges) {
     }
 }
 
+static void draw_cursor(int x, int y, int edges) {
+    if (edges) resize_pointer(x,y,edges);
+    else /* Bibata Modern Ice, composited last and clipped by pixel(). */
+    for (int j = 0; j < POINTER_SIZE; j++)
+        for (int i = 0; i < POINTER_SIZE; i++) {
+            uint16_t p = pointer_pixels[j][i];
+            if (p) pixel(x + i - POINTER_HOT_X, y + j - POINTER_HOT_Y,
+                         (p & 255) * 0x010101, p >> 8);
+        }
+}
+
+/* During a BMP read, frame temporarily contains file bytes. Recompose only
+   damaged rectangles (including the old and new cursor) in bounded strips,
+   present them and restore their staging bytes. The normal fast path resumes
+   with a full scene repaint when the transfer ends or is cancelled. */
+static int present_transfer(int x, int y, int edges) {
+    static uint32_t scratch[96*1024];
+    for (int i = 0; i < count; i++) {
+        Rect r = pending[i];
+        int rows = (sizeof(scratch)/sizeof(*scratch))/r.w;
+        for (int top = 0; top < r.h; top += rows) {
+            clip = (Rect){r.x,r.y+top,r.w,r.h-top < rows ? r.h-top : rows};
+            for (int j = 0; j < clip.h; j++) {
+                int offset = (clip.y+j)*width+clip.x;
+                kmemcpy(scratch+j*clip.w,frame+offset,clip.w*4);
+                kmemcpy(frame+offset,wall+offset,clip.w*4);
+            }
+            compose();
+            draw_cursor(x,y,edges);
+            int rc = send_rect(clip);
+            for (int j = 0; j < clip.h; j++)
+                kmemcpy(frame+(clip.y+j)*width+clip.x,scratch+j*clip.w,clip.w*4);
+            if (rc) return rc;
+        }
+    }
+    return 0;
+}
+
 int present(int x, int y, int edges) {
     static int last_edges;
     int hx = edges ? POINTER_SIZE/2 : POINTER_HOT_X;
@@ -252,6 +415,14 @@ int present(int x, int y, int edges) {
     int moved = edges != last_edges || cursor.x != last.x || cursor.y != last.y || cursor.w != last.w || cursor.h != last.h;
     int first = !last.w;
     if (!first && !count && !moved) return 0;
+    if (received) {
+        if (moved) { damage(last); damage(cursor); }
+        int rc = present_transfer(x,y,edges);
+        last = cursor;
+        last_edges = edges;
+        count = 0;
+        return rc;
+    }
     if (first) damage((Rect){0,0,width,height});
     for (int i = 0; i < count; i++) {
         clip = pending[i];
@@ -267,14 +438,7 @@ int present(int x, int y, int edges) {
     uint32_t saved[POINTER_SIZE][POINTER_SIZE];
     for (int j = 0; j < cursor.h; j++)
         kmemcpy(saved[j], frame+(cursor.y+j)*width+cursor.x, cursor.w*4);
-    if (edges) resize_pointer(x,y,edges);
-    else /* Bibata Modern Ice, composited last and clipped by pixel(). */
-    for (int j = 0; j < POINTER_SIZE; j++)
-        for (int i = 0; i < POINTER_SIZE; i++) {
-            uint16_t p = pointer_pixels[j][i];
-            if (p) pixel(x + i - POINTER_HOT_X, y + j - POINTER_HOT_Y,
-                         (p & 255) * 0x010101, p >> 8);
-        }
+    draw_cursor(x,y,edges);
     int rc = 0;
     if (first) rc = sys_video_present(frame,width*height*4);
     else {

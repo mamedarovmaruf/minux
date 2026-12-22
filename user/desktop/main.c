@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "gallery.h"
 #include "files.h"
 #include "shortcuts.h"
 #include "ulib.h"
@@ -46,7 +47,7 @@ static int resizable(enum window id) {
 static Rect minimum_frame(enum window id) {
     if (id == SHELL) return R(0,0,TTY_COLS*8+32,TTY_ROWS*16+66);
     if (id == BROWSER) return R(0,0,700,448);
-    if (id == PREFS) return R(0,0,376,450);
+    if (id == PREFS) return R(0,0,748,454);
     return R(0,0,WIN_MIN_WIDTH+16,WIN_MIN_HEIGHT+48);
 }
 
@@ -120,7 +121,7 @@ static void close_window(enum window id) {
     } else if (id == BROWSER) {
         files_open = 0;
         files_reset();
-    } else settings_open = 0;
+    } else { gallery_close(); settings_open = 0; }
     if (maximized[id]) windows[id] = normal[id];
     maximized[id] = minimized[id] = 0;
     if (focus == id) focus_window(top_visible());
@@ -181,7 +182,7 @@ static void sync_clients(void) {
 
 static Rect palette(void) {
     Rect r = windows[PREFS];
-    return R(r.x+(r.w-376)/2,r.y+(r.h-450)/2,376,450);
+    return R(r.x+(r.w-748)/2,r.y+(r.h-454)/2,748,454);
 }
 
 static Rect theme_button(int is_light) {
@@ -191,12 +192,17 @@ static Rect theme_button(int is_light) {
 
 static Rect preview(int i) {
     Rect r = palette();
-    return R(r.x+16+184*(i%2),r.y+208+118*(i/2),160,90);
+    return R(r.x+20+144*(i%5),r.y+151+117*(i/5),132,74);
+}
+
+static Rect upload(void) {
+    Rect r = palette();
+    return R(r.x+516,r.y+394,212,40);
 }
 
 static Rect swatch(int i) {
     Rect r = palette();
-    return R(r.x+28+68*i,r.y+118,49,49);
+    return R(r.x+408+66*i,r.y+46,49,49);
 }
 
 enum control { CLOSE, MAXIMIZE, MINIMIZE };
@@ -258,13 +264,14 @@ static void draw_window(enum window id) {
         return;
     }
     r = palette();
+    if (gallery_open()) { gallery_draw(r); return; }
     label(APPEARANCE,r.x+16,r.y+68,TEXT);
     for (int i = 0; i < 2; i++) {
         Rect t = theme_button(i);
         box(t,9,i == light ? accent : PANEL);
         centered(i ? LIGHT : DARK,t,i == light ? 0x202024 : TEXT);
     }
-    label(ACCENT,r.x+16,r.y+104,MUTED);
+    box(R(r.x+380,r.y+54,1,32),0,EDGE);
     for (int i = 0; i < 5; i++) {
         Rect s = swatch(i);
         int x = s.x+24, y = s.y+24;
@@ -276,14 +283,23 @@ static void draw_window(enum window id) {
             stroke(x-2,y+5,10,-10,1,0x212124);
         }
     }
-    label(WALLPAPERS,r.x+16,r.y+187,TEXT);
-    if (save_failed || theme_failed || layout_failed) label(UNSAVED,r.x+128,r.y+187,DANGER);
-    for (int i = 0; i < 4; i++) {
+    box(R(r.x+18,r.y+103,r.w-36,1),0,EDGE);
+    label(WALLPAPERS,r.x+20,r.y+125,TEXT);
+    if (save_failed || theme_failed || layout_failed) label(UNSAVED,r.x+506,r.y+125,DANGER);
+    static const enum label titles[WALL_COUNT] = {
+        GREMLIN, PLANET, NEON, CLOUDS, SUNSET, AURORA, ARCH, SILK, JADE, RINGS
+    };
+    for (int i = 0; i < WALL_COUNT; i++) {
         Rect t = preview(i);
         box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : EDGE);
         thumbnail(t,i);
-        centered(GREMLIN+i,R(t.x-10,t.y+t.h+2,180,24),i == wallpaper ? TEXT : MUTED);
+        centered(titles[i],R(t.x-6,t.y+t.h+3,144,26),i == wallpaper ? TEXT : MUTED);
     }
+    box(R(r.x+18,r.y+381,r.w-36,1),0,EDGE);
+    if (wallpaper_name[0]) ascii_text(wallpaper_name,r.x+20,r.y+414,TEXT);
+    else ascii_text("FAT16  /  BMP 24-bit",r.x+20,r.y+414,MUTED);
+    tint(upload(),9,accent,65);
+    centered(LOAD_WALL,upload(),TEXT);
 }
 
 static void draw_panels(void) {
@@ -527,11 +543,13 @@ static void click(void) {
             const struct app *app = files_click(r,mx,my,&file);
             launch_app(app,file);
         } else if (id == PREFS) {
+            if (gallery_open()) { gallery_click(palette(),mx,my); return; }
+            if (inside(upload())) { gallery_start(); damage(palette()); return; }
             for (int i = 0; i < 2; i++) if (inside(theme_button(i))) {
                 choose_theme(i);
                 damage(palette());
             }
-            for (int i = 0; i < 4; i++) if (inside(preview(i))) {
+            for (int i = 0; i < WALL_COUNT; i++) if (inside(preview(i))) {
                 int retry = save_failed;
                 choose_wallpaper(i);
                 if (retry && !save_failed) damage(palette());
@@ -600,6 +618,9 @@ static void handle(struct input_event e) {
     } else if (e.type == INPUT_CHAR) {
         if (popup != CLOSED) {
             if (e.value == 27) popup = CLOSED;
+        } else if (focus == PREFS && gallery_open() && e.value == 27) {
+            gallery_close();
+            damage(palette());
         } else if (focus == BROWSER) files_char(windows[BROWSER],e.value);
         else if (focus == SHELL) sys_tty_input(e.value);
     }
@@ -706,13 +727,7 @@ static void invalidate(struct state *old) {
             damage(R(b.x+b.w-1,b.y+40,1,b.h-40));
             damage(R(b.x,b.y+b.h-16,b.w,16));
             if (i == SHELL) damage(cell(b,screen.col,screen.row));
-            if (i == PREFS && style) {
-                damage(theme_button(light));
-                Rect t = preview(wallpaper);
-                damage(R(t.x-10,t.y-3,180,120));
-                for (int j = 0; j < 5; j++)
-                    if (accents[j] == old->accent || accents[j] == accent) damage(swatch(j));
-            }
+            if (i == PREFS && style) damage(palette());
         }
     }
 }
@@ -772,6 +787,7 @@ int main(void) {
         if (opened(SHELL)) update_tty();
         sync_clients();
         invalidate(&old);
+        if (gallery_open()) gallery_step(palette());
         if (present(mx,my,cursor_edges()) < 0) return 1;
         sys_sleep(10);
     }

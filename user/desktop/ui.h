@@ -11,7 +11,9 @@ enum label {
     WALLPAPERS, GREMLIN, PLANET, NEON, CLOUDS, UNSAVED, LIGHT, DARK,
     FILES, APPS, NAME, BYTES, EMPTY, DISK_ERROR, QUILL, DEMO, NO_TASK, NO_MEMORY,
     RENAME_FILE, COPY_FILE, DELETE_FILE, ASK_DELETE, NAME_TAKEN, BAD_NAME,
-    NO_SPACE, RESERVED_FILE, MISSING_FILE, IO_ERROR, REMOVE_LINK, UNPIN_APP, LABEL_COUNT
+    NO_SPACE, RESERVED_FILE, MISSING_FILE, IO_ERROR, REMOVE_LINK, UNPIN_APP,
+    SUNSET, AURORA, ARCH, SILK, JADE, RINGS, LOAD_WALL, DISK_WALLS, APPLY_WALL,
+    PICK_WALL, NO_IMAGES, UNSUPPORTED_IMAGE, BAD_IMAGE, LARGE_IMAGE, CHANGED_IMAGE, LOADING_IMAGE, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -37,6 +39,15 @@ extern uint32_t accent;
 
 int ui_init(void);
 extern int wallpaper, save_failed;
+#define WALL_COUNT 10
+#define GALLERY_ROWS 5
+#define PREVIEW_W 400
+#define PREVIEW_H 225
+extern char wallpaper_name[13];
+void cancel_bmp(void);
+int bmp_progress(void);
+enum label preview_bmp(const char *name, int slot, int apply);
+void draw_bmp_preview(Rect r, int slot);
 void choose_wallpaper(int index);
 void thumbnail(Rect r, int index);
 void damage(Rect r);
