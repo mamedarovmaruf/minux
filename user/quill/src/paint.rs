@@ -40,12 +40,12 @@ impl Surface<'_> {
 
 // Drawing coordinates stay relative to the whole client. Only the pixel
 // writes are translated, including glyphs split across adjacent strips.
-struct Strip<'a, 'b> {
-    surface: &'a mut Surface<'b>,
-    top: usize,
+pub(crate) struct Strip<'a, 'b> {
+    pub(crate) surface: &'a mut Surface<'b>,
+    pub(crate) top: usize,
 }
 impl Strip<'_, '_> {
-    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: u32) {
+    pub(crate) fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: u32) {
         let start = y.max(self.top);
         let end = (y + h).min(self.top + self.surface.height);
         if start < end {
@@ -83,7 +83,7 @@ impl Strip<'_, '_> {
             self.glyph(x + i * W, y, c, color)
         }
     }
-    fn number(&mut self, mut x: usize, y: usize, mut n: usize, color: u32) {
+    pub(crate) fn number(&mut self, mut x: usize, y: usize, mut n: usize, color: u32) {
         loop {
             x = x.saturating_sub(W);
             self.glyph(x, y, (b'0' + (n % 10) as u8) as char, color);

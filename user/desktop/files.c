@@ -1,4 +1,5 @@
 #include "files.h"
+#include "shortcuts.h"
 #include "fat.h"
 #include "kstring.h"
 #include "ulib.h"
@@ -293,8 +294,12 @@ const struct app *files_click(Rect r, int x, int y, const char **file) {
         selected = i;
         damage(row(r,i));
         uint32_t now = sys_uptime_ms();
-        if (prior == i && now-when <= 450) {
-            if (apps) return app_at(page*ROWS+i);
+        int twice = prior == i && now-when <= 450;
+        if (apps) {
+            /* A second press can still turn into a drag. */
+            shortcut_press(app_at(page*ROWS+i),x,y,1,twice);
+        }
+        if (twice && !apps) {
             const char *name = entries[i].name;
             int len = kstrlen(name);
             if (len > 4 && name[len-4] == '.' &&
@@ -302,7 +307,7 @@ const struct app *files_click(Rect r, int x, int y, const char **file) {
                 *file = name;
                 return find_app("quill");
             }
-        } else {
+        } else if (!twice) {
             last = i;
             when = now;
         }

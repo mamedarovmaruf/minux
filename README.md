@@ -121,7 +121,13 @@ The desktop keeps a cursor-free scene. The first `SYS_VIDEO_PRESENT` claims the 
 
 ### Desktop and MOS window
 
-Click MOS on the left or in the bottom dock. Drag a title bar to move a window. MOS, Settings and Files stay pinned. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
+Click MOS on the left or in the bottom dock. Drag a title bar to move a window. The folder in the top bar always opens Files. Each open window adds a task button that raises and focuses it. Close a window with ×. The gear opens five accent colours for the current session. The power menu asks for confirmation before reboot or shutdown. Escape dismisses the menu or confirmation.
+
+Drag an entry from **Файлы → Приложения** to an empty desktop cell or the
+dock. Each application can have one shortcut and one pin. Right-click a
+shortcut or pin and confirm **Убрать ярлык** or **Открепить** to remove it.
+The app stays in the catalog. Existing MSC1 layouts are imported on startup
+and converted to stable application keys (MSC2) on the next change.
 
 Click a desktop shortcut to launch it. Drag it at least six pixels and
 drop on a free grid cell to move it, or onto the dock to pin it once.
@@ -132,7 +138,7 @@ the layout still works for the current session.
 
 Use − to minimize a window and its task button to resume it. The square toggles between the saved bounds and the workspace between the top panel and dock. This leaves QEMU display settings alone. The shared MOS and Mino grid stays at 88 × 25 and scales to 2× when it fits.
 
-Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The read-only list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start a registered window application. Double-click a .TXT file to open it in a separate Quill process.
+Click the folder on the desktop or dock to open, raise or restore the same **Файлы** window. The list uses the FAT root directory and shows sizes in bytes. Use the bottom arrows for additional pages. Right-click a regular file to rename, copy or delete it. Refocusing the window or choosing Файлы refreshes the list. Double-click an entry in **Приложения** to open Settings, return to Files or start a registered window application. Double-click a .TXT file to open it in a separate Quill process.
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
@@ -143,7 +149,10 @@ Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The
 ### Quill
 
 Click the Quill icon to create a blank document. Ctrl+S asks for an unused
-FAT 8.3 filename on first save. Ctrl+O opens a named file. Files passes the
+FAT 8.3 filename on first save. Save edits before Ctrl+O. The picker lists TXT names and byte sizes.
+Use the page buttons, arrow keys or PgUp/PgDn to navigate. Double-click
+a row, press Enter or click **Открыть**. Esc or **Отмена** returns to the
+unchanged document. Files passes the
 selected root entry through `sys_spawn_file`, which copies the name into
 the new task before it runs. `sys_launch_file` reads that task's own copy.
 Ordinary `sys_spawn` leaves the name empty.
@@ -172,7 +181,7 @@ the window, Ctrl+Q exits the process directly. Both free the window. Numbered
 dock buttons raise or restore individual instances. Drag a frame edge or
 corner to resize. The middle title button toggles between the work area
 and the previous bounds. The demo displays the client size in pixels.
-Quill still uses a fixed frame.
+Quill also supports resizing and maximizing.
 
 Each surface starts at 336 KiB. The kernel adds or releases physical
 pages as the client area changes. Failed growth preserves the previous

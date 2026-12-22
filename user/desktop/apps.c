@@ -6,9 +6,10 @@
 #define SKIP(id)
 #define CLIENT_ENTRY(id, title, icon) { #id, title, LABEL_COUNT, ICON_##icon },
 static const struct app catalog[] = {
-    {0,0,SETTINGS,ICON_GENERIC},
-    {0,0,FILES,ICON_GENERIC},
+    {"@settings",0,SETTINGS,ICON_GENERIC},
+    {"@files",0,FILES,ICON_GENERIC},
     MINUX_PROGRAMS(SKIP, CLIENT_ENTRY)
+    {"mos",0,MOS,ICON_GENERIC},
 };
 
 int app_count(void) { return sizeof(catalog)/sizeof(catalog[0]); }
@@ -23,14 +24,25 @@ const struct app *find_app(const char *name) {
     return 0;
 }
 
-void draw_app(const struct app *app, int x, int y) {
-    if (app->builtin == FILES) folder_icon(x,y,24);
-    else if (app->builtin == SETTINGS) gear(x,y,TEXT,INK);
-    else if (app->icon == ICON_QUILL) quill_icon(x,y,24);
+_Static_assert(APP_COUNT == sizeof(catalog)/sizeof(*catalog), "app count mismatch");
+
+void draw_app_icon(const struct app *app, int x, int y, int size) {
+    if (app->builtin == FILES) folder_icon(x,y,size);
+    else if (app->builtin == MOS) terminal_icon(x,y,size);
+    else if (app->builtin == SETTINGS) {
+        if (size > 24) disk(x,y,size/2,HOVER);
+        gear(x,y,TEXT,size > 24 ? HOVER : INK);
+    } else if (app->icon == ICON_QUILL) quill_icon(x,y,size);
     else {
-        box((Rect){x-11,y-9,22,18},3,MUTED);
-        box((Rect){x-9,y-5,18,12},1,INK);
+        int w = size/2, h = size*3/8;
+        box((Rect){x-w,y-h,2*w,2*h},size/8,MUTED);
+        box((Rect){x-w+2,y-h/2,2*w-4,h+h/2-2},size/10,INK);
+        box((Rect){x-w+5,y+2,w,3},1,accent);
     }
-    if (app->program) ascii_text(app->title,x+26,y,TEXT);
+}
+
+void draw_app(const struct app *app, int x, int y) {
+    draw_app_icon(app,x,y,24);
+    if (app->title) ascii_text(app->title,x+26,y,TEXT);
     else label(app->builtin,x+26,y,TEXT);
 }
