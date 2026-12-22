@@ -1,6 +1,8 @@
 //! Minux window adapter. C ABI declarations mirror user/lib/ulib.h and fat.h.
 use crate::{Direction::*, Editor, Error, Event::*, Files, Surface};
 use core::str;
+mod picker;
+use picker::{Action, Picker};
 const WIDTH: usize = 384;
 const HEIGHT: usize = 224;
 const N: usize = 65536;
@@ -141,7 +143,7 @@ pub extern "C" fn main() -> i32 {
     ed.resize(w, h);
     let mut file = [0; 13];
     let mut draft = [0; 13];
-    let mut opening = false;
+    let mut picker: Option<Picker> = None;
     let mut saving = false;
     let mut msg = "";
     if launch[0] != 0 {
@@ -149,8 +151,6 @@ pub extern "C" fn main() -> i32 {
             Ok(()) => file = launch,
             Err(e) => {
                 msg = message(e);
-                opening = true;
-                draft = launch;
             }
         }
     }
@@ -182,26 +182,21 @@ pub extern "C" fn main() -> i32 {
                 } else {
                     "Ctrl+O Открыть   Ctrl+S Сохранить"
                 };
-                ed.draw_strip(&mut b, top, h, title, status);
-                // At 1920 px the first strip still holds 44 rows, including the full bar.
-                if top == 0 {
-                    if opening || saving {
-                        b.rect(0, 0, w, 40, 0x29354a);
-                        b.label(
-                            8,
-                            10,
-                            if saving {
-                                "Создать 8.3"
-                            } else {
-                                "Открыть 8.3"
-                            },
-                            0xffffff,
-                        );
-                        b.label(128, 10, name(&draft), 0xff9955);
-                        b.rect(129 + 10 * name(&draft).len(), 10, 2, 20, 0xff9955);
-                        b.label(w - 60, 10, "Enter", 0xffffff);
-                    } else {
-                        b.label(w - 60, 10, if ru { "F2 RU" } else { "F2 EN" }, 0xff783b);
+                if let Some(p) = &picker {
+                    p.draw(&mut b, top, h);
+                } else {
+                    ed.draw_strip(&mut b, top, h, title, status);
+                    // At 1920 px the first strip still holds 44 rows, including the full bar.
+                    if top == 0 {
+                        if saving {
+                            b.rect(0, 0, w, 40, 0x29354a);
+                            b.label(8, 10, "Создать 8.3", 0xffffff);
+                            b.label(128, 10, name(&draft), 0xff9955);
+                            b.rect(129 + 10 * name(&draft).len(), 10, 2, 20, 0xff9955);
+                            b.label(w - 60, 10, "Enter", 0xffffff);
+                        } else {
+                            b.label(w - 60, 10, if ru { "F2 RU" } else { "F2 EN" }, 0xff783b);
+                        }
                     }
                 }
                 let area = Area {
@@ -240,19 +235,71 @@ pub extern "C" fn main() -> i32 {
             let k = r.code;
             let down = r.value != 0;
             let (x, y) = (r.x as usize, r.y as usize);
-            let ev = match r.kind {
-                RESIZE => {
-                    // Relayout the same editor without changing its document or input state.
-                    (w, h) = (x, y);
-                    ed.resize(w, h);
-                    repaint = true;
-                    continue;
+            // Track modifiers even when a dialog consumes the key press.
+            if r.kind == KEY {
+                match k {
+                    29 | 285 => {
+                        ctrl = down;
+                        continue;
+                    }
+                    42 | 54 => {
+                        let bit = if k == 42 { 1 } else { 2 };
+                        if down {
+                            shift |= bit
+                        } else {
+                            shift &= !bit
+                        }
+                        continue;
+                    }
+                    _ if !down => continue,
+                    58 => {
+                        caps = !caps;
+                        continue;
+                    }
+                    _ => (),
                 }
+            }
+            if r.kind == RESIZE {
+                (w, h) = (x, y);
+                ed.resize(w, h);
+                if let Some(p) = &mut picker {
+                    p.reload(h);
+                }
+                repaint = true;
+                continue;
+            }
+            if let Some(p) = &mut picker {
+                let action = match r.kind {
+                    CLOSE => Action::Cancel,
+                    BUTTON if k == 0 && down => p.click(x, y, w, h),
+                    KEY => p.key(k, h),
+                    BLUR => {
+                        ctrl = false;
+                        shift = 0;
+                        p.reload(h);
+                        Action::Stay
+                    }
+                    _ => continue,
+                };
+                repaint = true;
+                match action {
+                    Action::Stay => (),
+                    Action::Cancel => picker = None,
+                    Action::Open(path) => match ed.open(&mut Fat, name(&path), tmp) {
+                        Ok(()) => {
+                            file = path;
+                            picker = None;
+                        }
+                        Err(e) => p.error = message(e),
+                    },
+                }
+                continue;
+            }
+            let ev = match r.kind {
                 CLOSE => {
                     if quit || !ed.dirty() {
                         exit(0)
                     }
-                    opening = false;
                     saving = false;
                     quit = true;
                     repaint = true;
@@ -272,7 +319,7 @@ pub extern "C" fn main() -> i32 {
                     repaint = true;
                     Drag(x, y)
                 }
-                BUTTON if k == 0 && !opening && !saving => {
+                BUTTON if k == 0 && !saving => {
                     repaint = true;
                     dragging = down;
                     if down {
@@ -284,40 +331,18 @@ pub extern "C" fn main() -> i32 {
                     }
                 }
                 KEY => {
-                    match k {
-                        29 | 285 => {
-                            ctrl = down;
-                            continue;
-                        }
-                        42 | 54 => {
-                            let bit = if k == 42 { 1 } else { 2 };
-                            if down {
-                                shift |= bit
-                            } else {
-                                shift &= !bit
-                            }
-                            continue;
-                        }
-                        _ if !down => continue,
-                        58 => {
-                            caps = !caps;
-                            continue;
-                        }
-                        _ => (),
-                    }
                     repaint = true;
                     let sh = shift != 0;
                     msg = "";
-                    if opening || saving {
+                    if saving {
                         let i = name(&draft).len();
                         match k {
                             1 => {
-                                opening = false;
                                 saving = false;
                             }
                             28 | 284 => {
                                 let path = name(&draft);
-                                let result = if saving {
+                                let result = {
                                     // Never silently overwrite an existing file from an untitled document.
                                     match Fat.read(path, tmp) {
                                         Err(Error::Missing) => ed.save(&mut Fat, path),
@@ -327,16 +352,11 @@ pub extern "C" fn main() -> i32 {
                                         }
                                         Err(e) => Err(e),
                                     }
-                                } else {
-                                    ed.open(&mut Fat, path, tmp)
                                 };
                                 match result {
                                     Ok(()) => {
                                         file = draft;
-                                        if saving {
-                                            msg = "Сохранено"
-                                        }
-                                        opening = false;
+                                        msg = "Сохранено";
                                         saving = false;
                                     }
                                     Err(Error::Missing) => msg = "Файл не найден",
@@ -386,10 +406,8 @@ pub extern "C" fn main() -> i32 {
                             if ed.dirty() {
                                 msg = "Сначала сохраните файл"
                             } else {
-                                opening = true;
+                                picker = Some(Picker::new(h));
                                 dragging = false;
-                                msg = "Введите имя, Enter или Esc";
-                                draft = [0; 13];
                                 let _ = ed.event(Up);
                             }
                             continue;

@@ -4,11 +4,12 @@
 #include "ulib.h"
 
 enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
-enum popup { CLOSED, MENU, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS, FAILED_TASK, FAILED_MEMORY };
+enum popup { CLOSED, MENU, REMOVE_SHORTCUT, UNPIN, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS, FAILED_TASK, FAILED_MEMORY };
 static enum window focus, drag;
 static int resize_edges;
 static Rect drag_start;
 static enum popup popup;
+static const struct app *remove_target;
 static Rect windows[WINDOW_COUNT], normal[WINDOW_COUNT];
 static int minimized[WINDOW_COUNT], maximized[WINDOW_COUNT];
 static int mx, my, grab_x, grab_y;
@@ -23,6 +24,7 @@ static Rect content(Rect r) {
 static const uint32_t accents[] = {0x65baff, 0x9e91ff, 0xff86ac, 0xffba70, 0x54dbc0};
 
 #define R(x,y,w,h) ((Rect){(x),(y),(w),(h)})
+#define TOP_FILES R(width-160,0,48,48)
 #define TOP_GEAR R(width-108,0,48,48)
 #define TOP_POWER R(width-56,0,48,48)
 #define MENU_BOX R(width-234,56,222,108)
@@ -294,6 +296,9 @@ static void draw_panels(void) {
     label(MINUX,54,23,TEXT);
     box(R(119,14,1,20),0,EDGE);
     label(DESKTOP,140,23,MUTED);
+    /* Keep Files reachable after both its shortcut and pin are removed. */
+    if (inside(TOP_FILES)) box(R(width-156,4,40,40),10,HOVER);
+    folder_icon(width-136,24,24);
     if (inside(TOP_GEAR)) box(R(width-104,4,40,40),10,HOVER);
     if (inside(TOP_POWER)) box(R(width-52,4,40,40),10,HOVER);
     gear(width-84,24,TEXT,inside(TOP_GEAR) ? HOVER : PANEL);
@@ -355,6 +360,14 @@ static void draw_popup(void) {
     }
     Rect r = DIALOG;
     panel(r,EDGE,PANEL);
+    if (popup == REMOVE_SHORTCUT || popup == UNPIN) {
+        draw_app(remove_target,r.x+38,r.y+47);
+        box(action(0),10,inside(action(0)) ? HOVER : INK);
+        centered(CANCEL,action(0),TEXT);
+        tint(action(1),10,accent,65);
+        centered(popup == UNPIN ? UNPIN_APP : REMOVE_LINK,action(1),TEXT);
+        return;
+    }
     int confirm = popup == CONFIRM_REBOOT || popup == CONFIRM_OFF;
     enum label title = popup == CONFIRM_REBOOT ? ASK_RESTART :
                        popup == CONFIRM_OFF ? ASK_OFF : popup == FAILED_MOS ? NO_MOS :
@@ -438,17 +451,11 @@ static void resize_drag(void) {
 
 static void launch_app(const struct app *app, const char *file) {
     if (!app) return;
+    if (app->builtin == MOS) { activate(SHELL); return; }
     if (app->builtin == SETTINGS) { activate(PREFS); return; }
     if (app->builtin == FILES) { files_reset(); activate(BROWSER); return; }
     int pid = file ? sys_spawn_file(app->program,file) : sys_spawn(app->program);
     if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
-}
-
-static void launch_shortcut(enum label id) {
-    if (id == MOS) activate(SHELL);
-    if (id == FILES) activate(BROWSER);
-    if (id == SETTINGS) activate(PREFS);
-    if (id == QUILL) launch_app(find_app("quill"),0);
 }
 
 static void click(void) {
@@ -460,6 +467,10 @@ static void click(void) {
     }
     if (popup != CLOSED) {
         if (inside(action(1))) {
+            if (popup == REMOVE_SHORTCUT || popup == UNPIN) {
+                shortcut_remove(remove_target,popup == UNPIN);
+                if (visible(PREFS)) damage(palette());
+            }
             if (popup == CONFIRM_REBOOT) sys_reboot();
             if (popup == CONFIRM_OFF && sys_poweroff() < 0) {
                 popup = FAILED_POWER;
@@ -470,11 +481,12 @@ static void click(void) {
         return;
     }
     if (inside(TOP_POWER)) { popup = MENU; return; }
+    if (inside(TOP_FILES)) { activate(BROWSER); return; }
     if (inside(TOP_GEAR)) { activate(PREFS); return; }
     Rect d = dock();
     if (inside(d)) {
-        enum label pin = pin_at(d,mx);
-        if (pin != LABEL_COUNT) { launch_shortcut(pin); return; }
+        const struct app *pin = pin_at(d,mx);
+        if (pin) { launch_app(pin,0); return; }
         for (enum window id = SHELL; id < WINDOW_COUNT; id++)
             if (opened(id) && inside(task(id))) activate(id);
         return;
@@ -526,7 +538,7 @@ static void click(void) {
             }
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
-    } else shortcut_press(mx,my);
+    } else shortcut_press(shortcut_at(mx,my),mx,my,0,1);
 }
 
 static void handle(struct input_event e) {
@@ -544,11 +556,20 @@ static void handle(struct input_event e) {
     int blocked = popup != CLOSED || drag != NONE || shortcut_active();
     if (e.value && e.type == INPUT_BUTTON && e.code <= BTN_MIDDLE) button_owner[e.code] = 0;
     if (e.value && e.type == INPUT_KEY && e.code < 512) key_owner[e.code] = 0;
-    if (e.type == INPUT_BUTTON && e.code == BTN_RIGHT && e.value && !blocked &&
-               under_pointer() == BROWSER && !inside(dock())) {
-        raise_window(BROWSER);
-        files_right_click(windows[BROWSER],mx,my);
-        return;
+    if (e.type == INPUT_BUTTON && e.code == BTN_RIGHT && e.value && !blocked) {
+        int pin = inside(dock());
+        enum window target = under_pointer();
+        if (pin || target == NONE) {
+            files_dismiss(windows[BROWSER]);
+            remove_target = pin ? pin_at(dock(),mx) : shortcut_at(mx,my);
+            if (remove_target) popup = pin ? UNPIN : REMOVE_SHORTCUT;
+            return;
+        }
+        if (target == BROWSER) {
+            raise_window(BROWSER);
+            files_right_click(windows[BROWSER],mx,my);
+            return;
+        }
     }
     /* Hit-test before a close/minimize can expose a different client. */
     if (e.type == INPUT_BUTTON) {
@@ -568,7 +589,8 @@ static void handle(struct input_event e) {
         if (e.value) click();
         else if (shortcut_active()) {
             int failed = layout_failed;
-            launch_shortcut(shortcut_release(mx,my,dock(),under_pointer() != NONE));
+            if (shortcut_moving()) files_cancel_click();
+            launch_app(shortcut_release(mx,my,dock(),under_pointer() != NONE),0);
             if (failed != layout_failed && visible(PREFS)) damage(palette());
         } else {
             if (resize_edges) resize_drag();
@@ -633,6 +655,7 @@ static void invalidate(struct state *old) {
         damage(R(0,0,50,48));
     }
     shortcuts_damage(old->x,old->y,old->moving,mx,my);
+    hover(old,TOP_FILES);
     hover(old,TOP_GEAR);
     hover(old,TOP_POWER);
     if (old->popup != popup) {
