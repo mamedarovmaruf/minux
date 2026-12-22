@@ -254,37 +254,46 @@ fn user_program_names() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-// Lossless RGB runs and small component deltas. Only the selected image
-// is expanded by the desktop, using its frame buffer as scratch space.
+// Horizontal gradients: length minus one, first RGB, last RGB.
+// Intersect the slopes that keep each intermediate channel within three
+// levels of its source. Sharp edges terminate a span automatically.
 fn pack_wall(rgb: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut prev = [0u8; 3];
-    let mut run = 0u8;
-    for px in rgb.chunks_exact(3) {
-        if px == prev && run < 128 {
-            run += 1;
-            continue;
+    for row in rgb.chunks_exact(1920 * 3) {
+        let mut x = 0;
+        while x < row.len() {
+            let mut low = [i32::MIN; 3];
+            let mut high = [i32::MAX; 3];
+            let mut last = 0;
+            for step in 1..256.min((row.len() - x) / 3) {
+                let mut valid = true;
+                let mut stop = false;
+                for c in 0..3 {
+                    let delta = row[x + 3 * step + c] as i32 - row[x + c] as i32;
+                    let slope = |d: i32| (d << 16) / step as i32;
+                    let v = slope(delta);
+                    valid &= low[c] <= v && v <= high[c];
+                    low[c] = low[c].max(slope(delta - 3));
+                    high[c] = high[c].min(slope(delta + 3));
+                    stop |= low[c] > high[c];
+                }
+                if valid { last = step; }
+                if stop { break; }
+            }
+            out.push(last as u8);
+            out.extend_from_slice(&row[x..x+3]);
+            x += 3 * (last + 1);
+            out.extend_from_slice(&row[x-3..x]);
         }
-        if run != 0 {
-            out.push(127 + run);
-            run = 0;
-        }
-        let delta = |i: usize| px[i].wrapping_sub(prev[i]).wrapping_add(2);
-        if (0..3).all(|i| delta(i) < 5) {
-            out.push(25 * delta(0) + 5 * delta(1) + delta(2));
-        } else {
-            out.push(127);
-            out.extend_from_slice(px);
-        }
-        prev.copy_from_slice(px);
     }
-    if run != 0 { out.push(127 + run); }
     out
 }
 
 fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, String> {
     let object = out.join("desktop_assets.o");
-    let images = ["assets/gremlin.webp", "assets/minuxplanet.webp", "assets/neon.webp", "assets/clouds.webp"];
+    let images = ["assets/gremlin.webp", "assets/minuxplanet.webp", "assets/neon.webp", "assets/clouds.webp",
+                  "assets/sunset.webp", "assets/aurora.webp", "assets/arch.webp",
+                  "assets/silk.webp", "assets/jade.webp", "assets/rings.webp"];
     let labels = "assets/desktop-labels.txt";
     let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), labels.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
@@ -302,7 +311,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
             }
         }
         let mut thumbs = Vec::new();
-        for (i, image) in images.iter().enumerate() {
+        let mut walls = Vec::new();
+        for image in images {
             for size in ["1920x1080", "160x90"] {
                 let mut cmd = Command::new(&tool);
                 cmd.arg(image).args(["-filter", "Lanczos", "-resize", &format!("{size}^"),
@@ -314,13 +324,15 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                     return Err(format!("Cannot render {image} at {size}"));
                 }
                 if full {
-                    fs::write(out.join(format!("wall{i}.bin")), pack_wall(&data.stdout))
-                        .map_err(|e| e.to_string())?;
+                    let packed = pack_wall(&data.stdout);
+                    walls.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+                    walls.extend(packed);
                 } else {
                     thumbs.extend(data.stdout);
                 }
             }
         }
+        fs::write(out.join("walls.bin"), walls).map_err(|e| e.to_string())?;
         fs::write(out.join("thumbs.rgb"), thumbs).map_err(|e| e.to_string())?;
 
         // Strip the transparent margin before scaling the same artwork for each surface.
@@ -366,8 +378,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
 
         let mut ld = Command::new(&tc.ld);
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
-                                  "-o", "desktop_assets.o", "wall0.bin", "wall1.bin", "wall2.bin",
-                                  "wall3.bin", "thumbs.rgb", "labels.gray", "mono.gray",
+                                  "-o", "desktop_assets.o", "walls.bin", "thumbs.rgb", "labels.gray", "mono.gray",
                                   "mos24.rgba", "mos42.rgba", "mos66.rgba",
                                   "quill24.rgba", "quill42.rgba", "quill66.rgba"]);
         run_step(log, ld)?;

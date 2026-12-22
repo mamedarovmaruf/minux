@@ -281,9 +281,49 @@ sudo dnf install dejavu-sans-fonts dejavu-sans-mono-fonts
 
 In **Настройки → Оформление**, choose Светлая or Тёмная (default). The desktop saves the theme in `MINUX.THM` separately from the wallpaper.
 
-Choose **Настройки → Обои** to switch between Gremlin (default), Planet, Neon Horizon and Above the Clouds. The choice is saved in `MINUX.WAL` on the guest FAT disk. If the disk is unavailable or the filename is occupied by unrelated data, the wallpaper still changes for this session and the panel shows “Выбор не сохранён”.
+### Wallpapers and the FAT16 gallery
 
-ImageMagick (`magick` or `convert` with WebP support) prepares centered aspect-preserving 1920 × 1080 wallpapers and 160 × 90 previews with Lanczos filtering. The desktop embeds losslessly packed RGB runs and deltas. Only the chosen image is expanded, using the existing frame as temporary storage before a full repaint. The build also renders supersampled DejaVu Sans labels and DejaVu Sans Mono glyphs for windowed MOS. Only the desktop links the RGB pixels and text masks. The kernel needs no image decoder.
+Click one of the ten built-in previews in **Настройки → Обои** to switch immediately.
+**Загрузить обои** opens a paged gallery of image files in the FAT16 root. Select a row
+to preview it, then use **Применить**. **Отмена**, Esc and closing Settings discard the
+preview. Supported files are Windows BMP3 (40-byte BITMAPINFOHEADER, pixel offset 54),
+uncompressed 24-bit BGR, up to 1920 × 1080, with a FAT 8.3 name ending in .BMP.
+The gallery identifies common unsupported extensions including JPG and PNG.
+It centers the image and crops to fill the screen.
+
+On Fedora install ImageMagick and mtools. **Shut down QEMU** before accessing the disk
+from the host. Run these commands from the repository root with an existing formatted
+Minux disk and an unused destination name. The image is a FAT volume without a partition table.
+
+```sh
+sudo dnf install ImageMagick mtools
+cp disk.img "$HOME/minux-wallpaper-test.img"
+magick "$HOME/Pictures/photo.jpg" -auto-orient -resize '1920x1080^' -gravity center \
+  -extent 1920x1080 -background black -alpha remove -alpha off -colorspace sRGB \
+  -type TrueColor -depth 8 BMP3:"$HOME/BEACON.BMP"
+mcopy -i "$HOME/minux-wallpaper-test.img" "$HOME/BEACON.BMP" ::BEACON.BMP
+mdir -i "$HOME/minux-wallpaper-test.img" ::
+CC=gcc cargo run -- --clean --no-run
+GDK_BACKEND=x11 qemu-system-x86_64 -kernel build/kernel.elf -vga std \
+  -drive file="$HOME/minux-wallpaper-test.img",format=raw,if=ide
+```
+
+For normal use, target the project's disk.img instead of the test copy after making
+a backup, then run `GDK_BACKEND=x11 CC=gcc cargo run -- --clean`. Do not use
+`--new-disk` as it erases the guest filesystem. A full-size BMP occupies about 6 MiB.
+
+MINUX.WAL accepts the original single digit for built-ins. A custom selection stores
+the previous built-in number and the BMP name. Keep the BMP on the disk. If it is
+missing or invalid at boot, the saved built-in is used. A failed custom import or
+settings write leaves the current background in place. Built-ins can still be used
+for the session if saving fails. Theme and shortcut files are independent.
+
+ImageMagick prepares 1920 × 1080 backgrounds and 160 × 90 thumbnails. The builder
+encodes horizontal RGB gradients with up to three levels of channel error.
+The desktop reuses its scene buffer for decoding and stages BMP reads in bounded
+chunks. Only the current page of five previews is cached. The build also renders
+DejaVu Sans labels and DejaVu Sans Mono glyphs. No kernel image decoder is required.
+
 
 The desktop draws antialiased icons, thin rounded borders, soft shadows and translucent panels without live blur. Standalone MOS keeps the original console font.
 
