@@ -190,6 +190,11 @@ static Rect theme_button(int is_light) {
     return R(r.x+133+(is_light ? 0 : 109),r.y+51,107,34);
 }
 
+static Rect cursor_button(int dark) {
+    Rect r = palette();
+    return R(r.x+(dark ? 350 : 219),r.y+397,dark ? 151 : 129,34);
+}
+
 static Rect preview(int i) {
     Rect r = palette();
     return R(r.x+20+144*(i%5),r.y+151+117*(i/5),132,74);
@@ -285,7 +290,7 @@ static void draw_window(enum window id) {
     }
     box(R(r.x+18,r.y+103,r.w-36,1),0,EDGE);
     label(WALLPAPERS,r.x+20,r.y+125,TEXT);
-    if (save_failed || theme_failed || layout_failed) label(UNSAVED,r.x+506,r.y+125,DANGER);
+    if (save_failed || theme_failed || cursor_failed || layout_failed) label(UNSAVED,r.x+506,r.y+125,DANGER);
     static const enum label titles[WALL_COUNT] = {
         GREMLIN, PLANET, NEON, CLOUDS, SUNSET, AURORA, ARCH, SILK, JADE, RINGS
     };
@@ -297,7 +302,15 @@ static void draw_window(enum window id) {
     }
     box(R(r.x+18,r.y+381,r.w-36,1),0,EDGE);
     if (wallpaper_name[0]) ascii_text(wallpaper_name,r.x+20,r.y+414,TEXT);
-    else ascii_text("FAT16  /  BMP 24-bit",r.x+20,r.y+414,MUTED);
+    else ascii_text("FAT16/BMP 24-bit",r.x+20,r.y+414,MUTED);
+    ascii_text("Bibata",r.x+158,r.y+414,TEXT);
+    for (int i = 0; i < 2; i++) {
+        Rect t = cursor_button(i);
+        box(t,9,i == classic ? accent : PANEL);
+        bibata(t.x+7,t.y+3,i);
+        ascii_text(i ? "Modern Classic" : "Modern Ice",t.x+(i ? 32 : 36),t.y+17,
+                   i == classic ? 0x202024 : TEXT);
+    }
     tint(upload(),9,accent,65);
     centered(LOAD_WALL,upload(),TEXT);
 }
@@ -305,13 +318,6 @@ static void draw_window(enum window id) {
 static void draw_panels(void) {
     tint(R(0,0,width,48),0,PANEL,234);
     tint(R(0,47,width,1),0,TEXT,30);
-    // Small orbital mark.
-    disk(29,23,10,0x65baff);
-    stroke(14,30,30,-14,2,PANEL);
-    stroke(14,30,30,-14,1,TEXT);
-    label(MINUX,54,23,TEXT);
-    box(R(119,14,1,20),0,EDGE);
-    label(DESKTOP,140,23,MUTED);
     /* Keep Files reachable after both its shortcut and pin are removed. */
     if (inside(TOP_FILES)) box(R(width-156,4,40,40),10,HOVER);
     folder_icon(width-136,24,24);
@@ -547,6 +553,10 @@ static void click(void) {
             if (inside(upload())) { gallery_start(); damage(palette()); return; }
             for (int i = 0; i < 2; i++) if (inside(theme_button(i))) {
                 choose_theme(i);
+                damage(palette());
+            }
+            for (int i = 0; i < 2; i++) if (inside(cursor_button(i))) {
+                choose_cursor(i);
                 damage(palette());
             }
             for (int i = 0; i < WALL_COUNT; i++) if (inside(preview(i))) {
