@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "syscall.h"
 
-/* assets/desktop-labels.txt */
+/* assets/desktop-labels.txt and assets/desktop-labels-en.txt */
 enum label {
     MINUX, DESKTOP, MOS, SETTINGS, ACCENT, APPEARANCE, RESTART, POWEROFF,
     ASK_RESTART, ASK_OFF, CANCEL, NO_POWER, NO_MOS, MINO,
@@ -13,7 +13,8 @@ enum label {
     RENAME_FILE, COPY_FILE, DELETE_FILE, ASK_DELETE, NAME_TAKEN, BAD_NAME,
     NO_SPACE, RESERVED_FILE, MISSING_FILE, IO_ERROR, REMOVE_LINK, UNPIN_APP,
     SUNSET, AURORA, ARCH, SILK, JADE, RINGS, LOAD_WALL, DISK_WALLS, APPLY_WALL,
-    PICK_WALL, NO_IMAGES, UNSUPPORTED_IMAGE, BAD_IMAGE, LARGE_IMAGE, CHANGED_IMAGE, LOADING_IMAGE, LABEL_COUNT
+    PICK_WALL, NO_IMAGES, UNSUPPORTED_IMAGE, BAD_IMAGE, LARGE_IMAGE, CHANGED_IMAGE, LOADING_IMAGE,
+    LANGUAGE, RUSSIAN, ENGLISH, BMP_LIMITS, BMP_FORMAT, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -24,6 +25,9 @@ struct palette {
 };
 extern const struct palette *theme;
 extern int light, theme_failed, classic, cursor_failed;
+#define LANGUAGE_FILE "MINUX.LNG"
+extern int english, language_failed;
+void choose_language(int next);
 void choose_cursor(int next);
 void bibata(int x, int y, int dark);
 void choose_theme(int next);

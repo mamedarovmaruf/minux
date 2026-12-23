@@ -96,7 +96,7 @@ static int hit(Rect r, int x, int y) {
 
 void gallery_draw(Rect r) {
     label(DISK_WALLS,r.x+20,r.y+66,TEXT);
-    ascii_text("FAT16  /  BMP 24-bit  /  1920 x 1080 max",r.x+408,r.y+66,MUTED);
+    centered(BMP_LIMITS,(Rect){r.x+408,r.y+50,320,32},MUTED);
     box((Rect){r.x+18,r.y+86,r.w-36,1},0,EDGE);
     for (int i = 0; i < count; i++) {
         Rect t = row(r,i);
