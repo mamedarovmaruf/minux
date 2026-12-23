@@ -1,0 +1,65 @@
+Minux
+Desktop
+MOS
+Settings
+Accent color
+Appearance
+Restart
+Shut down
+Restart Minux?
+Shut down Minux?
+Cancel
+Shutdown unavailable
+Could not launch MOS
+Mino
+Wallpapers
+Gremlin
+Planet
+Neon Horizon
+Above the Clouds
+Changes not saved
+Light
+Dark
+Files
+Applications
+Name
+Size in bytes
+No files
+Disk unavailable
+Quill
+Window demo
+No free process slots
+Not enough memory for window
+Rename
+Copy
+Delete
+Delete file?
+Name already in use
+Invalid name (8.3)
+Disk or directory full
+System file
+File not found
+Disk error
+Remove shortcut
+Unpin
+Sunset
+Aurora
+Arch
+Silk
+Mist
+Rings
+Load wallpaper
+Wallpapers from disk
+Apply
+Select an image
+No images on disk
+Unsupported format
+Corrupted file
+Image too large
+File has changed
+Loading…
+Language
+Русский
+English
+FAT16 / 24-bit BMP / ≤ 1920 × 1080
+24-bit BMP

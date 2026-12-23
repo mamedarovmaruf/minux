@@ -295,7 +295,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                   "assets/sunset.webp", "assets/aurora.webp", "assets/arch.webp",
                   "assets/silk.webp", "assets/jade.webp", "assets/rings.webp"];
     let labels = "assets/desktop-labels.txt";
-    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), labels.into(), "src/main.rs".into()];
+    let english = "assets/desktop-labels-en.txt";
+    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
     if is_stale(&object, &deps) {
         let tool = find_first(&["magick".into(), "convert".into()])
@@ -345,13 +346,17 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
             run_step(log, icon)?;
         }
 
-        // One 320x32 grayscale mask per line, in the order used by desktop/ui.h.
+        // Two banks of 320x26 masks in enum label order. Keep the desktop below 24 MiB.
         let text = fs::read_to_string(labels).map_err(|e| e.to_string())?;
+        let en = fs::read_to_string(english).map_err(|e| e.to_string())?;
+        if text.lines().count() != en.lines().count() {
+            return Err("Desktop label counts differ between Russian and English".into());
+        }
         let mut cmd = Command::new(&tool);
-        cmd.arg("-size").arg(format!("640x{}", text.lines().count() * 64))
+        cmd.arg("-size").arg(format!("640x{}", text.lines().count() * 2 * 52))
             .args(["xc:black", "-fill", "white", "-font", "DejaVu-Sans", "-pointsize", "32"]);
-        for (i, label) in text.lines().enumerate() {
-            cmd.arg("-annotate").arg(format!("+0+{}", i * 64 + 44)).arg(label);
+        for (i, label) in text.lines().chain(en.lines()).enumerate() {
+            cmd.arg("-annotate").arg(format!("+0+{}", i * 52 + 38)).arg(label);
         }
         cmd.args(["-resize", "50%", "-depth", "8"]).arg(format!("gray:{}/labels.gray", out.display()));
         run_step(log, cmd)?;

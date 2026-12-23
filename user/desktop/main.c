@@ -190,6 +190,11 @@ static Rect theme_button(int is_light) {
     return R(r.x+133+(is_light ? 0 : 109),r.y+51,107,34);
 }
 
+static Rect language_button(int en) {
+    Rect r = palette();
+    return R(r.x+295+94*en,r.y+109,92,32);
+}
+
 static Rect cursor_button(int dark) {
     Rect r = palette();
     return R(r.x+(dark ? 350 : 219),r.y+397,dark ? 151 : 129,34);
@@ -290,7 +295,13 @@ static void draw_window(enum window id) {
     }
     box(R(r.x+18,r.y+103,r.w-36,1),0,EDGE);
     label(WALLPAPERS,r.x+20,r.y+125,TEXT);
-    if (save_failed || theme_failed || cursor_failed || layout_failed) label(UNSAVED,r.x+506,r.y+125,DANGER);
+    label(LANGUAGE,r.x+204,r.y+125,TEXT);
+    for (int i = 0; i < 2; i++) {
+        Rect t = language_button(i);
+        box(t,9,i == english ? accent : PANEL);
+        centered(i ? ENGLISH : RUSSIAN,t,i == english ? 0x202024 : TEXT);
+    }
+    if (save_failed || theme_failed || cursor_failed || language_failed || layout_failed) label(UNSAVED,r.x+506,r.y+125,DANGER);
     static const enum label titles[WALL_COUNT] = {
         GREMLIN, PLANET, NEON, CLOUDS, SUNSET, AURORA, ARCH, SILK, JADE, RINGS
     };
@@ -302,7 +313,7 @@ static void draw_window(enum window id) {
     }
     box(R(r.x+18,r.y+381,r.w-36,1),0,EDGE);
     if (wallpaper_name[0]) ascii_text(wallpaper_name,r.x+20,r.y+414,TEXT);
-    else ascii_text("FAT16/BMP 24-bit",r.x+20,r.y+414,MUTED);
+    else label(BMP_FORMAT,r.x+20,r.y+414,MUTED);
     ascii_text("Bibata",r.x+158,r.y+414,TEXT);
     for (int i = 0; i < 2; i++) {
         Rect t = cursor_button(i);
@@ -555,6 +566,7 @@ static void click(void) {
                 choose_theme(i);
                 damage(palette());
             }
+            for (int i = 0; i < 2; i++) if (inside(language_button(i))) choose_language(i);
             for (int i = 0; i < 2; i++) if (inside(cursor_button(i))) {
                 choose_cursor(i);
                 damage(palette());

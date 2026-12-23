@@ -8,7 +8,8 @@
 #define WALL_W 1920
 #define WALL_H 1080
 #define LABEL_W 320
-#define LABEL_H 32
+#define LABEL_H 26
+#define LANGUAGE_COUNT 2
 
 extern const uint8_t _binary_thumbs_rgb_start[], _binary_thumbs_rgb_end[];
 extern const uint8_t _binary_walls_bin_start[], _binary_walls_bin_end[];
@@ -19,7 +20,8 @@ extern const uint8_t _binary_labels_gray_start[], _binary_labels_gray_end[];
 extern const uint8_t _binary_mono_gray_start[], _binary_mono_gray_end[];
 static uint32_t wall[MAX_PIXELS], frame[MAX_PIXELS];
 static Rect clip;
-static int lengths[LABEL_COUNT];
+static int lengths[LANGUAGE_COUNT][LABEL_COUNT];
+int english, language_failed;
 int width, height;
 uint32_t accent = 0x65baff;
 
@@ -37,6 +39,13 @@ static int save_choice_failed(const char *file, int next) {
     int n = fat_read(file,0,old,sizeof(old));
     return !(n == FAT_ERR_NOTFOUND || (n == 1 && (old[0]=='0' || old[0]=='1'))) ||
            fat_write(file,&value,1) != FAT_OK;
+}
+
+void choose_language(int next) {
+    if (next == english && !language_failed) return;
+    english = next;
+    language_failed = save_choice_failed(LANGUAGE_FILE,next);
+    damage((Rect){0,0,width,height});
 }
 
 void choose_theme(int next) {
@@ -282,10 +291,11 @@ int ui_init(void) {
     height = mode.height;
     if ((uintptr_t)_binary_thumbs_rgb_end - (uintptr_t)_binary_thumbs_rgb_start != WALL_COUNT * 160 * 90 * 3 ||
         (uintptr_t)_binary_mono_gray_end - (uintptr_t)_binary_mono_gray_start != 96 * 8 * 16 ||
-        (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LABEL_COUNT * LABEL_W * LABEL_H)
+        (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LANGUAGE_COUNT * LABEL_COUNT * LABEL_W * LABEL_H)
         return 0;
 
     char saved[2];
+    english = fat_read(LANGUAGE_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
     classic = fat_read(CURSOR_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
     light = fat_read(THEME_FILE,0,saved,sizeof(saved)) == 1 && saved[0] == '1';
     theme = &themes[light];
@@ -301,11 +311,11 @@ int ui_init(void) {
         missing_source = name[0] != 0;
         if (!load_wall(fallback)) return 0;
     }
-    for (int i = 0; i < LABEL_COUNT; i++) {
+    for (int i = 0; i < LANGUAGE_COUNT * LABEL_COUNT; i++) {
         const uint8_t *p = _binary_labels_gray_start + i * LABEL_W * LABEL_H;
         for (int x = 0; x < LABEL_W; x++)
             for (int y = 0; y < LABEL_H; y++)
-                if (p[y * LABEL_W + x]) lengths[i] = x + 1;
+                if (p[y * LABEL_W + x]) lengths[i / LABEL_COUNT][i % LABEL_COUNT] = x + 1;
     }
     return 1;
 }
@@ -557,17 +567,17 @@ void stroke(int x, int y, int dx, int dy, int weight, uint32_t c) {
 }
 
 void label(enum label id, int x, int cy, uint32_t c) {
-    if (!intersects((Rect){x,cy-16,lengths[id],32})) return;
-    const uint8_t *p = _binary_labels_gray_start + id * LABEL_W * LABEL_H;
+    if (!intersects((Rect){x,cy-LABEL_H/2,lengths[english][id],LABEL_H})) return;
+    const uint8_t *p = _binary_labels_gray_start + (english * LABEL_COUNT + id) * LABEL_W * LABEL_H;
     for (int j = 0; j < LABEL_H; j++)
-        for (int i = 0; i < lengths[id]; i++) {
+        for (int i = 0; i < lengths[english][id]; i++) {
             unsigned a = p[j * LABEL_W + i];
             if (a) pixel(x + i, cy + j - LABEL_H/2, c, a);
         }
 }
 
 void centered(enum label id, Rect r, uint32_t c) {
-    label(id, r.x + (r.w - lengths[id])/2, r.y + r.h/2, c);
+    label(id, r.x + (r.w - lengths[english][id])/2, r.y + r.h/2, c);
 }
 
 extern const uint8_t _binary_mos24_rgba_start[], _binary_mos42_rgba_start[], _binary_mos66_rgba_start[];

@@ -130,7 +130,8 @@ static int hit(Rect r, int x, int y) {
 
 static int reserved(const char *name) {
     return !kstrcmp(name,"MINUX.THM") || !kstrcmp(name,"MINUX.WAL") ||
-           !kstrcmp(name,"MINUX.LAY") || !kstrcmp(name,"MINUX.CUR");
+           !kstrcmp(name,"MINUX.LAY") || !kstrcmp(name,"MINUX.CUR") ||
+           !kstrcmp(name,LANGUAGE_FILE);
 }
 
 static Rect menu_item(int i) {
