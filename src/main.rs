@@ -360,30 +360,55 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         }
         cmd.args(["-resize", "50%", "-depth", "8"]).arg(format!("gray:{}/labels.gray", out.display()));
         run_step(log, cmd)?;
-        // A separate mask per printable ASCII character preserves MOS's 8x16 grid.
-        let mut glyphs = Command::new(&tool);
-        glyphs.args(["-size", "32x6144", "xc:black", "-fill", "white",
-                     "-font", "DejaVu-Sans-Mono", "-pointsize", "52"]);
-        for code in 33u8..=126 {
-            let ch = match code {
-                b'%' => "%%".to_owned(),
-                b'\\' => r"\\".to_owned(),
-                _ => (code as char).to_string(),
+        // The large terminal uses a native 16x32 raster, including the CP437
+        // symbols that use the built-in bitmap font at normal size.
+        const CP437: &str = concat!(
+            " ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼",
+            " !\"#$%&'()*+,-./0123456789:;<=>?",
+            "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_",
+            "`abcdefghijklmnopqrstuvwxyz{|}~⌂",
+            "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒ",
+            "áíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐",
+            "└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀",
+            "αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ",
+        );
+        for (file, large) in [("mono.gray", false), ("mono16.gray", true)] {
+            let mut glyphs = Command::new(&tool);
+            let (size, points, baseline) = if large {
+                ("16x32", "26", "+0+24")
+            } else {
+                ("32x64", "52", "+0+49")
             };
-            glyphs.arg("-annotate").arg(format!("+0+{}", (code - 32) as usize * 64 + 49)).arg(ch);
-        }
-        glyphs.args(["-resize", "25%", "-depth", "8"])
-            .arg(format!("gray:{}/mono.gray", out.display()));
-        run_step(log, glyphs).map_err(|e| format!("{e} rendering DejaVu-Sans-Mono. {hint}"))?;
-        let mask = fs::read(out.join("mono.gray")).map_err(|e| e.to_string())?;
-        // Space and DEL are intentionally blank. All other slots need ink.
-        if mask.len() != 96 * 128 || mask.chunks_exact(128).skip(1).take(94).any(|g| g.iter().all(|&v| v == 0)) {
-            return Err(format!("Invalid or empty DejaVu-Sans-Mono glyphs. {hint}"));
+            glyphs.args(["-size", size, "-fill", "white",
+                         "-font", "DejaVu-Sans-Mono", "-pointsize", points]);
+            // Render in isolated cells so accents and box drawing never bleed into neighbors.
+            for (code, ch) in CP437.chars().enumerate() {
+                if !large && !(32..=127).contains(&code) { continue; }
+                glyphs.args(["(", "xc:black"]);
+                if ch != ' ' && (large || code != 127) {
+                    let text = match ch {
+                        '%' => "%%".to_owned(),
+                        '\\' => r"\\".to_owned(),
+                        _ => ch.to_string(),
+                    };
+                    glyphs.args(["-annotate", baseline]).arg(text);
+                }
+                glyphs.arg(")");
+            }
+            glyphs.arg("-append");
+            if !large { glyphs.args(["-resize", "25%"]); }
+            glyphs.args(["-depth", "8"]).arg(format!("gray:{}/{file}", out.display()));
+            run_step(log, glyphs).map_err(|e| format!("{e} rendering DejaVu-Sans-Mono. {hint}"))?;
+            let mask = fs::read(out.join(file)).map_err(|e| e.to_string())?;
+            let (slots, area, first) = if large { (256, 512, 33) } else { (96, 128, 1) };
+            if mask.len() != slots * area || mask.chunks_exact(area).skip(first).take(94).any(|g| g.iter().all(|&v| v == 0)) {
+                return Err(format!("Invalid or empty DejaVu-Sans-Mono glyphs in {file}. {hint}"));
+            }
         }
 
         let mut ld = Command::new(&tc.ld);
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
-                                  "-o", "desktop_assets.o", "walls.bin", "thumbs.rgb", "labels.gray", "mono.gray",
+                                  "-o", "desktop_assets.o", "walls.bin", "thumbs.rgb", "labels.gray", "mono.gray", "mono16.gray",
                                   "mos24.rgba", "mos42.rgba", "mos66.rgba",
                                   "quill24.rgba", "quill42.rgba", "quill66.rgba"]);
         run_step(log, ld)?;
