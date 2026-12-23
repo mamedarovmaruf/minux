@@ -220,7 +220,8 @@ static Rect cursor_button(int dark) {
 
 static Rect preview(int i) {
     Rect r = palette();
-    return R(r.x+20+144*(i%5),r.y+151+117*(i/5),132,74);
+    if (i < 5) return R(r.x+20+144*i,r.y+151,132,74);
+    return R(r.x+20+120*(i-5),r.y+274,108,61);
 }
 
 static Rect upload(void) {
@@ -321,13 +322,13 @@ static void draw_window(enum window id) {
     }
     if (save_failed || theme_failed || cursor_failed || language_failed || layout_failed) label(UNSAVED,r.x+506,r.y+125,DANGER);
     static const enum label titles[WALL_COUNT] = {
-        GREMLIN, PLANET, NEON, CLOUDS, SUNSET, AURORA, ARCH, SILK, JADE, RINGS
+        GREMLIN, PLANET, NEON, CLOUDS, SUNSET, AURORA, DESERT, WAVES, ISLANDS, SATURN, MINUX
     };
     for (int i = 0; i < WALL_COUNT; i++) {
         Rect t = preview(i);
         box(R(t.x-3,t.y-3,t.w+6,t.h+6),4,i == wallpaper ? accent : EDGE);
         thumbnail(t,i);
-        centered(titles[i],R(t.x-6,t.y+t.h+3,144,26),i == wallpaper ? TEXT : MUTED);
+        centered(titles[i],R(t.x-6,t.y+t.h+3,t.w+12,26),i == wallpaper ? TEXT : MUTED);
     }
     box(R(r.x+18,r.y+381,r.w-36,1),0,EDGE);
     if (wallpaper_name[0]) ascii_text(wallpaper_name,r.x+20,r.y+414,TEXT);

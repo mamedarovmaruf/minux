@@ -44,10 +44,10 @@ Remove shortcut
 Unpin
 Sunset
 Aurora
-Arch
-Silk
-Mist
-Rings
+Desert
+Waves
+Islands
+Saturn
 Load wallpaper
 Wallpapers from disk
 Apply

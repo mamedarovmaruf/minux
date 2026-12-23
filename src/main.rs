@@ -292,8 +292,8 @@ fn pack_wall(rgb: &[u8]) -> Vec<u8> {
 fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, String> {
     let object = out.join("desktop_assets.o");
     let images = ["assets/gremlin.webp", "assets/minuxplanet.webp", "assets/neon.webp", "assets/clouds.webp",
-                  "assets/sunset.webp", "assets/aurora.webp", "assets/arch.webp",
-                  "assets/silk.webp", "assets/jade.webp", "assets/rings.webp"];
+                  "assets/Sunset.webp", "assets/Aurora.webp", "assets/Desert.webp",
+                  "assets/Waves.webp", "assets/Islands.webp", "assets/Saturn.webp", "assets/Minux.webp"];
     let labels = "assets/desktop-labels.txt";
     let english = "assets/desktop-labels-en.txt";
     let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), labels.into(), english.into(), "src/main.rs".into()];

@@ -318,7 +318,7 @@ For normal use, back up `disk.img`, copy the PNG there with mcopy and run
 `GDK_BACKEND=x11 CC=gcc cargo run -- --clean`. Avoid `--new-disk` as it erases
 the guest filesystem.
 
-`MINUX.WAL` stores a single digit for built-ins or a record such as
+`MINUX.WAL` stores a single ID for built-ins (0–9 or A for Minux) or a record such as
 `P4:BEACON.PNG` for a custom wallpaper. Keep the PNG on disk. If it is missing
 or invalid at boot, Minux restores the saved built-in (number 4 in this example).
 Legacy records such as `B4:BEACON.BMP` also restore that built-in without
