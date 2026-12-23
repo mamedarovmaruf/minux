@@ -99,7 +99,9 @@ static uint32_t sample(const struct bitmap *b, unsigned x, unsigned y) {
 }
 
 /* Uniform cover scale, with a centered crop for both preview and desktop. */
-static void render_wall(const struct bitmap *b, uint32_t *dst, unsigned w, unsigned h) {
+static void render_wall(const struct bitmap *b, uint8_t *preview) {
+    unsigned w = preview ? PREVIEW_W : width, h = preview ? PREVIEW_H : height;
+    uint32_t *dst = wall;
     unsigned scale = w*b->h >= h*b->w ? (b->w<<16)/w : (b->h<<16)/h;
     unsigned left = ((b->w<<16)-w*scale)/2, top = ((b->h<<16)-h*scale)/2;
     for (unsigned y = 0; y < h; y++) {
@@ -113,7 +115,11 @@ static void render_wall(const struct bitmap *b, uint32_t *dst, unsigned w, unsig
                 color = mix(mix(color,sample(b,next_x,iy),fx),
                             mix(sample(b,ix,next_y),sample(b,next_x,next_y),fx),fy);
             }
-            *dst++ = color;
+            if (preview) {
+                *preview++ = color >> 16;
+                *preview++ = color >> 8;
+                *preview++ = color;
+            } else *dst++ = color;
         }
     }
 }
@@ -146,13 +152,14 @@ static int load_wall(int index) {
     }
     if (remaining) return 0;
     struct bitmap b = {(uint8_t *)frame,WALL_W,WALL_H};
-    render_wall(&b,wall,width,height);
+    render_wall(&b,0);
     wallpaper = index;
     wallpaper_name[0] = 0;
     return 1;
 }
 
-static uint32_t preview_pixels[GALLERY_ROWS][PREVIEW_W*PREVIEW_H];
+/* Packed RGB saves 450,000 bytes for the built-in wallpapers under the 24 MiB limit. */
+static uint8_t preview_pixels[GALLERY_ROWS][PREVIEW_W*PREVIEW_H*3];
 static uint32_t preview_id[GALLERY_ROWS];
 static int fallback, missing_source;
 
@@ -161,17 +168,27 @@ void cancel_png(void) {
     png_reset();
 }
 
-/* P<digit>:<8.3> keeps a built-in fallback. Recognize old BMP records
+/* Preserve the original single-byte IDs 0-9. A is the eleventh wallpaper. */
+static const char wall_ids[] = "0123456789A";
+_Static_assert(sizeof(wall_ids)-1 == WALL_COUNT, "wallpaper ID count");
+
+static int wall_index(char id) {
+    for (int i = 0; i < WALL_COUNT; i++)
+        if (wall_ids[i] == id) return i;
+    return -1;
+}
+
+/* P<id>:<8.3> keeps a built-in fallback. Recognize old BMP records
    so users can replace them, but never open the legacy image. */
 static int read_choice(int *index, char *name) {
     char value[17];
     int n = fat_read(PREF_FILE,0,value,sizeof(value));
     if (n == FAT_ERR_NOTFOUND) return 1;
-    if (n == 1 && value[0] >= '0' && value[0] <= '9') {
-        *index = value[0]-'0';
+    if (n == 1 && wall_index(value[0]) >= 0) {
+        *index = wall_index(value[0]);
         return 1;
     }
-    if (n < 8 || n > 15 || value[1]<'0' || value[1]>'9' ||
+    if (n < 8 || n > 15 || wall_index(value[1]) < 0 ||
         value[2]!=':' || value[n-4]!='.') return 0;
     const char *suffix = value[0] == 'P' ? "png" : value[0] == 'B' ? "bmp" : 0;
     if (!suffix) return 0;
@@ -179,7 +196,7 @@ static int read_choice(int *index, char *name) {
         if ((value[n-3+i]|32) != suffix[i]) return 0;
     for (int i = 3; i < n-4; i++)
         if (value[i] <= ' ' || value[i]=='.' || value[i]=='/' || value[i]=='\\') return 0;
-    *index = value[1]-'0';
+    *index = wall_index(value[1]);
     if (value[0] == 'B') return 1;
     kmemcpy(name,value+3,n-3);
     name[n-3] = 0;
@@ -197,7 +214,7 @@ void choose_wallpaper(int index) {
     if (index != wallpaper && !load_wall(index)) { save_failed = 1; return; }
     fallback = index;
     missing_source = 0;
-    char value = '0'+index;
+    char value = wall_ids[index];
     save_failed = !save_choice(&value,1);
 }
 
@@ -209,15 +226,15 @@ enum label preview_png(const char *name, int slot, int apply) {
     if (error != LABEL_COUNT) return error;
     struct bitmap b = {(uint8_t *)frame,image.width,image.height};
     if (!apply) {
-        render_wall(&b,preview_pixels[slot],PREVIEW_W,PREVIEW_H);
+        render_wall(&b,preview_pixels[slot]);
         preview_id[slot] = image.file_id;
     } else {
         if (image.file_id != preview_id[slot]) return CHANGED_IMAGE;
-        char value[16] = {'P','0'+fallback,':'};
+        char value[16] = {'P',wall_ids[fallback],':'};
         unsigned len = kstrlen(name);
         kmemcpy(value+3,name,len);
         if (!save_choice(value,len+3)) return UNSAVED;
-        render_wall(&b,wall,width,height);
+        render_wall(&b,0);
         wallpaper = -1;
         kmemcpy(wallpaper_name,name,len+1);
         missing_source = save_failed = 0;
@@ -229,7 +246,7 @@ void draw_png_preview(Rect r, int slot) {
     if (!intersects(r)) return;
     for (int y = 0; y < r.h; y++)
         for (int x = 0; x < r.w; x++)
-            pixel(r.x+x,r.y+y,preview_pixels[slot][y*PREVIEW_H/r.h*PREVIEW_W+x*PREVIEW_W/r.w],255);
+            pixel(r.x+x,r.y+y,rgb(preview_pixels[slot]+3*(y*PREVIEW_H/r.h*PREVIEW_W+x*PREVIEW_W/r.w)),255);
 }
 
 void thumbnail(Rect r, int index) {
@@ -268,7 +285,7 @@ int ui_init(void) {
     cancel_png();
     if (result == LABEL_COUNT) {
         struct bitmap incoming = {(uint8_t *)frame,image.width,image.height};
-        render_wall(&incoming,wall,width,height);
+        render_wall(&incoming,0);
         wallpaper = -1;
         kmemcpy(wallpaper_name,name,sizeof(name));
     } else {
