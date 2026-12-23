@@ -185,6 +185,8 @@ static int window_call(int pid, unsigned op, uint32_t a, uint32_t b, uint32_t c,
         if (++serial == 0) ++serial;
         w->update.serial = serial;
         kmemcpy(w->update.title,title,n+1);
+        const char *program = sched_current()->name;
+        kmemcpy(w->update.program,program,kstrlen(program)+1);
         w->update.flags = b;
         return 0;
     }

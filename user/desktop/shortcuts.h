@@ -13,8 +13,6 @@ void shortcuts_damage(int old_x, int old_y, int old_moving, int x, int y);
 void shortcut_move(int x, int y);
 const struct app *shortcut_release(int x, int y, Rect dock, int blocked);
 void shortcut_remove(const struct app *app, int pin);
-int pins_width(void);
-void pins_draw(Rect dock);
-const struct app *pin_at(Rect dock, int x);
+int pinned_apps(const struct app **apps);
 extern int layout_failed;
 #endif

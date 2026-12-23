@@ -128,28 +128,47 @@ static void close_window(enum window id) {
     if (drag == id) { drag = NONE; resize_edges = 0; }
 }
 
-static int task_count(void) {
-    int count = 0;
-    for (enum window i = SHELL; i < WINDOW_COUNT; i++) count += opened(i);
-    return count;
-}
-
-static int task_step(int count) {
-    int available = width-pins_width()-32;
-    return count && 156*count > available ? available/count : 156;
-}
+/* Pinned apps keep their saved order. Temporary slots never enter MINUX.LAY. */
+#define DOCK_STEP 58
+struct dock_layout {
+    const struct app *apps[APP_COUNT];
+    unsigned members[APP_COUNT];
+    int pinned, count;
+};
+static struct dock_layout bar;
+_Static_assert(WINDOW_COUNT <= 32, "dock window mask too small");
 
 static Rect dock(void) {
-    int count = task_count();
-    int w = pins_width() + (count ? 16 + task_step(count)*count : 0);
+    int w = 16 + DOCK_STEP*bar.count;
     return R((width-w)/2,height-84,w,68);
 }
 
-static Rect task(enum window id) {
+static void refresh_dock(void) {
+    struct dock_layout next = {0};
+    next.count = next.pinned = pinned_apps(next.apps);
+    for (enum window id = SHELL; id < WINDOW_COUNT; id++) {
+        if (!opened(id)) continue;
+        const char *key = id == SHELL ? "mos" : id == PREFS ? "@settings" :
+                          id == BROWSER ? "@files" : clients[id-CLIENT].program;
+        const struct app *app = find_app(key);
+        if (!app) continue;
+        int i = 0;
+        while (i < next.count && next.apps[i] != app) i++;
+        if (i == next.count) next.apps[next.count++] = app;
+        next.members[i] |= 1u << id;
+    }
+    int changed = next.count != bar.count;
+    for (int i = 0; i < next.count; i++)
+        if (next.apps[i] != bar.apps[i] || next.members[i] != bar.members[i]) changed = 1;
+    if (changed) damage_panel(dock());
+    bar = next;
+    if (changed) damage_panel(dock());
+}
+
+static int dock_slot(void) {
     Rect d = dock();
-    int x = d.x+pins_width()+8, step = task_step(task_count());
-    for (enum window i = SHELL; i < id; i++) if (opened(i)) x += step;
-    return R(x,d.y+10,step-8,48);
+    int x = mx-d.x-8;
+    return inside(d) && x >= 0 && x < bar.count*DOCK_STEP ? x/DOCK_STEP : -1;
 }
 
 static void sync_clients(void) {
@@ -172,7 +191,6 @@ static void sync_clients(void) {
             windows[id] = R(clamp(x,0,width-w),clamp(y,48,dock().y-h),w,h);
             activate(id);
             damage_panel(windows[id]);
-            damage(task(id));
         } else if (visible(id)) {
             Rect r = content(windows[id]);
             damage(R(r.x+u.dirty.x,r.y+u.dirty.y,u.dirty.w,u.dirty.h));
@@ -341,32 +359,13 @@ static void draw_panels(void) {
     shadow(d,22);
     tint(d,22,EDGE,195);
     tint(R(d.x+1,d.y+1,d.w-2,d.h-2),21,PANEL,235);
-    pins_draw(d);
-    if (task_count()) box(R(d.x+pins_width()-3,d.y+16,1,36),0,EDGE);
-    for (enum window id = SHELL; id < WINDOW_COUNT; id++) {
-        if (!opened(id)) continue;
-        Rect t = task(id);
-        tint(t,13,id == focus ? accent : TEXT,id == focus ? 45 : inside(t) ? 38 : 14);
-        if (id >= CLIENT) {
-            /* Keep an instance number visible even at 800x600. */
-            char title[WIN_TITLE+4];
-            int len = 0, number = id-CLIENT+1;
-            if (number >= 10) title[len++] = '0'+number/10;
-            title[len++] = '0'+number%10;
-            int room = (t.w-8)/8;
-            if (room >= len+3) {
-                title[len++] = ' ';
-                const char *name = clients[id-CLIENT].title;
-                while (len < room && *name) title[len++] = *name++;
-            }
-            title[len] = 0;
-            ascii_text(title,t.x+(t.w-8*len)/2,t.y+t.h/2,TEXT);
-        } else if (t.w >= 104) centered(title_for(id),t,TEXT);
-        else if (id == SHELL) terminal_icon(t.x+t.w/2,t.y+23,22);
-        else if (id == BROWSER) folder_icon(t.x+t.w/2,t.y+23,22);
-        else gear(t.x+t.w/2,t.y+23,TEXT,PANEL);
-        int mark = clamp(t.w-8,4,56);
-        if (id == focus) box(R(t.x+(t.w-mark)/2,t.y+t.h-4,mark,3),1,accent);
+    for (int i = 0; i < bar.count; i++) {
+        int x = d.x+8+DOCK_STEP/2+i*DOCK_STEP;
+        draw_app_icon(bar.apps[i],x,d.y+35,42);
+        if (bar.members[i]) {
+            int active = bar.members[i] & (1u << focus);
+            disk(x,d.y+7,3,active ? accent : MUTED);
+        }
     }
 }
 
@@ -491,6 +490,27 @@ static void launch_app(const struct app *app, const char *file) {
     if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
 }
 
+static void minimize(enum window id) {
+    minimized[id] = 1;
+    focus_window(top_visible());
+}
+
+static void dock_click(int slot) {
+    if (slot < 0) return;
+    unsigned members = bar.members[slot];
+    if (!members) { launch_app(bar.apps[slot],0); return; }
+    if (members == (1u << focus)) { minimize(focus); return; }
+    /* Return to the frontmost instance, then cycle through siblings on repeat clicks. */
+    if (!(members & (1u << focus))) {
+        for (int i = WINDOW_COUNT-1; i > 0; i--)
+            if (members & (1u << order[i])) { activate(order[i]); return; }
+    }
+    for (int i = 1; i < WINDOW_COUNT; i++) {
+        enum window id = (focus+i) % WINDOW_COUNT;
+        if (members & (1u << id)) { activate(id); return; }
+    }
+}
+
 static void click(void) {
     if (popup != CLOSED || focus != BROWSER || !inside(windows[BROWSER]) ||
         my < windows[BROWSER].y+40) files_dismiss(windows[BROWSER]);
@@ -516,14 +536,7 @@ static void click(void) {
     if (inside(TOP_POWER)) { popup = MENU; return; }
     if (inside(TOP_FILES)) { activate(BROWSER); return; }
     if (inside(TOP_GEAR)) { activate(PREFS); return; }
-    Rect d = dock();
-    if (inside(d)) {
-        const struct app *pin = pin_at(d,mx);
-        if (pin) { launch_app(pin,0); return; }
-        for (enum window id = SHELL; id < WINDOW_COUNT; id++)
-            if (opened(id) && inside(task(id))) activate(id);
-        return;
-    }
+    if (inside(dock())) { dock_click(dock_slot()); return; }
     enum window id = under_pointer();
     if (id != NONE) {
         raise_window(id);
@@ -543,8 +556,7 @@ static void click(void) {
                 wm_send(clients[id-CLIENT].serial,&close);
             } else close_window(id);
         } else if (inside(button(r,MINIMIZE))) {
-            minimized[id] = 1;
-            focus_window(top_visible());
+            minimize(id);
         } else if (resizable(id) && inside(button(r,MAXIMIZE))) {
             Rect next = maximized[id] ? normal[id] : R(0,48,width,dock().y-48);
             if (set_geometry(id,next)) {
@@ -601,7 +613,9 @@ static void handle(struct input_event e) {
         enum window target = under_pointer();
         if (pin || target == NONE) {
             files_dismiss(windows[BROWSER]);
-            remove_target = pin ? pin_at(dock(),mx) : shortcut_at(mx,my);
+            int slot = dock_slot();
+            if (pin && (slot < 0 || slot >= bar.pinned)) return;
+            remove_target = pin ? bar.apps[slot] : shortcut_at(mx,my);
             if (remove_target) popup = pin ? UNPIN : REMOVE_SHORTCUT;
             return;
         }
@@ -673,13 +687,13 @@ struct state {
     enum window focus;
     enum popup popup;
     uint32_t accent;
-    Rect win[WINDOW_COUNT], dock;
-    int tasks, moving;
+    Rect win[WINDOW_COUNT];
+    int moving;
     int shown[WINDOW_COUNT];
 };
 
 static struct state snapshot(void) {
-    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.dock=dock(),.tasks=task_count(),.moving=shortcut_moving()};
+    struct state s = {.x=mx,.y=my,.focus=focus,.popup=popup,.accent=accent,.moving=shortcut_moving()};
     for (int i = SHELL; i < WINDOW_COUNT; i++) {
         s.win[i] = windows[i];
         s.shown[i] = visible(i);
@@ -710,15 +724,8 @@ static void invalidate(struct state *old) {
         hover(old,option(0));
         hover(old,option(1));
     } else if (popup) hover(old,action(0));
-    if (old->tasks != task_count() || old->dock.w != dock().w) {
-        damage_panel(old->dock);
-        damage_panel(dock());
-    } else {
-        if (old->focus != focus || style) {
-            if (old->focus) damage(task(old->focus));
-            if (focus) damage(task(focus));
-        }
-    }
+    refresh_dock();
+    if (old->focus != focus || style) damage(dock());
     /* A raised window can change stacking over either of the other windows. */
     if (old->focus != focus && visible(focus)) {
         Rect a = windows[focus];
@@ -737,7 +744,6 @@ static void invalidate(struct state *old) {
             if (old->shown[i]) damage_panel(a);
             if (visible(i)) damage_panel(b);
         }
-        if (opened(i) && i != (int)focus) hover(old,task(i));
         if (!visible(i)) continue;
         for (int c = CLOSE; c <= MINIMIZE; c++) hover(old,button(b,c));
         if (style && i == BROWSER) damage(b);
@@ -776,7 +782,6 @@ static void update_tty(void) {
     }
     if (screen.mode != next.mode) {
         if (visible(SHELL)) damage(R(r.x,r.y,r.w,40));
-        damage(task(SHELL));
     }
     screen = next;
 }
@@ -785,6 +790,7 @@ int main(void) {
     for (int i = 0; i < WINDOW_COUNT; i++) order[i] = i;
     if (!ui_init()) return 1;
     shortcuts_load();
+    refresh_dock();
     mx = width/2;
     my = height/2;
     for (enum window id = SHELL; id < CLIENT; id++) {

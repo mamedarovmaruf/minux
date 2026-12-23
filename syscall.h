@@ -77,6 +77,7 @@ struct input_event {
 
 /* Shared scheduler bound. Each task can own at most one window. */
 #define MAX_TASKS 16
+#define TASK_NAME_MAX 16
 #define SPAWN_NO_TASK (-2)
 #define WIN_NO_MEMORY (-2)
 #define WIN_WIDTH 384
@@ -99,6 +100,7 @@ struct win_event {
 struct win_update {
     uint32_t serial;
     char title[WIN_TITLE];
+    char program[TASK_NAME_MAX]; /* Stable dock identity, independent of the window title. */
     struct win_rect dirty;
     uint32_t flags, width, height;
 };
@@ -109,7 +111,6 @@ enum task_state {
 };
 
 #define LAUNCH_FILE_SIZE 13 /* FAT 8.3 and terminator */
-#define TASK_NAME_MAX 16
 
 struct psinfo {
     uint32_t pid;

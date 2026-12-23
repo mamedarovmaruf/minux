@@ -18,6 +18,7 @@ int wallpaper, save_failed;
 #define PREF_FILE "MINUX.WAL"
 extern const uint8_t _binary_labels_gray_start[], _binary_labels_gray_end[];
 extern const uint8_t _binary_mono_gray_start[], _binary_mono_gray_end[];
+extern const uint8_t _binary_mono16_gray_start[], _binary_mono16_gray_end[];
 static uint32_t wall[MAX_PIXELS], frame[MAX_PIXELS];
 static Rect clip;
 static int lengths[LANGUAGE_COUNT][LABEL_COUNT];
@@ -291,6 +292,7 @@ int ui_init(void) {
     height = mode.height;
     if ((uintptr_t)_binary_thumbs_rgb_end - (uintptr_t)_binary_thumbs_rgb_start != WALL_COUNT * 160 * 90 * 3 ||
         (uintptr_t)_binary_mono_gray_end - (uintptr_t)_binary_mono_gray_start != 96 * 8 * 16 ||
+        (uintptr_t)_binary_mono16_gray_end - (uintptr_t)_binary_mono16_gray_start != 256 * 16 * 32 ||
         (uintptr_t)_binary_labels_gray_end - (uintptr_t)_binary_labels_gray_start != LANGUAGE_COUNT * LABEL_COUNT * LABEL_W * LABEL_H)
         return 0;
 
@@ -646,25 +648,28 @@ void console(Rect r, const struct tty_screen *s, int focus) {
             uint16_t entry = s->cells[y][x];
             Rect c = cell(r,x,y);
             if (!intersects(c)) continue;
-            int k = c.w/8;
             if (entry >> 12) box(c,0,colors[entry >> 12]);
             uint32_t fg = colors[(entry>>8)&15];
             if (light && (entry >> 12)) fg = (entry >> 12) == 7 ? TEXT : 0xffffff;
             unsigned ch = entry & 255;
-            if (ch > 32 && ch < 127) {
-                const uint8_t *mask = _binary_mono_gray_start + (ch-32)*128;
-                for (int j = 0; j < 16; j++)
-                    for (int i = 0; i < 8; i++)
-                        if (mask[j*8+i]) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,fg,mask[j*8+i]);
-            } else if (ch >= 127 || (ch && ch < 32)) {
-                const uint8_t *glyph = font8x16[ch];
-                for (int j = 0; j < 16; j++) {
-                    if (!glyph[j]) continue;
-                    for (int i = 0; i < 8; i++)
-                        if (glyph[j] & (128 >> i)) tint((Rect){c.x+i*k,c.y+j*k,k,k},0,fg,255);
+            if (ch && ch != ' ') {
+                if (c.w == 16 || (ch > 32 && ch < 127)) {
+                    const uint8_t *mask = c.w == 16 ? _binary_mono16_gray_start + ch*512 :
+                                                     _binary_mono_gray_start + (ch-32)*128;
+                    for (int j = 0; j < c.h; j++)
+                        for (int i = 0; i < c.w; i++) {
+                            unsigned a = mask[j*c.w+i];
+                            if (a) pixel(c.x+i,c.y+j,fg,a);
+                        }
+                } else {
+                    const uint8_t *glyph = font8x16[ch];
+                    for (int j = 0; j < 16; j++)
+                        for (int i = 0; i < 8; i++)
+                            if (glyph[j] & (128 >> i)) pixel(c.x+i,c.y+j,fg,255);
                 }
             }
-            if (focus && x == s->col && y == s->row) box((Rect){c.x,c.y+14*k,c.w,2*k},0,accent);
+            if (focus && x == s->col && y == s->row)
+                box((Rect){c.x,c.y+c.h-c.h/8,c.w,c.h/8},0,accent);
         }
 }
 

@@ -190,30 +190,11 @@ void shortcuts_damage(int old_x, int old_y, int old_moving, int x, int y) {
     if (moving) damage_panel((Rect){x-21,y-21,42,42});
 }
 
-int pins_width(void) {
-    int w = 16;
-    for (int i = 0; i < count; i++) if (layout.items[i].pinned) w += 58;
-    return w;
-}
-
-void pins_draw(Rect d) {
-    int x = d.x+36;
-    for (int i = 0; i < count; i++) {
-        if (!layout.items[i].pinned) continue;
-        draw_app_icon(find_app(layout.items[i].key),x,d.y+34,42);
-        x += 58;
-    }
-}
-
-const struct app *pin_at(Rect d, int x) {
-    int offset = x-d.x-7;
-    if (offset < 0) return 0;
-    for (int i = 0; i < count; i++) {
-        if (!layout.items[i].pinned) continue;
-        if (offset < 58) return find_app(layout.items[i].key);
-        offset -= 58;
-    }
-    return 0;
+int pinned_apps(const struct app **apps) {
+    int n = 0;
+    for (int i = 0; i < count; i++)
+        if (layout.items[i].pinned) apps[n++] = find_app(layout.items[i].key);
+    return n;
 }
 
 void shortcut_remove(const struct app *app, int pin) {
