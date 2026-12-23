@@ -331,7 +331,7 @@ static void draw_window(enum window id) {
     }
     box(R(r.x+18,r.y+381,r.w-36,1),0,EDGE);
     if (wallpaper_name[0]) ascii_text(wallpaper_name,r.x+20,r.y+414,TEXT);
-    else label(BMP_FORMAT,r.x+20,r.y+414,MUTED);
+    else label(PNG_FORMAT,r.x+20,r.y+414,MUTED);
     ascii_text("Bibata",r.x+158,r.y+414,TEXT);
     for (int i = 0; i < 2; i++) {
         Rect t = cursor_button(i);

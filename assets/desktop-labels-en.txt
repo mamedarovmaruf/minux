@@ -61,5 +61,5 @@ Loading…
 Language
 Русский
 English
-FAT16 / 24-bit BMP / ≤ 1920 × 1080
-24-bit BMP
+FAT16 / PNG / ≤ 1920 × 1080
+PNG / FAT16

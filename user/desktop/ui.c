@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "png.h"
 #include "fat.h"
 #include "ulib.h"
 #include "kstring.h"
@@ -90,14 +91,11 @@ static uint32_t le32(const uint8_t *p) {
    Never write wall until the entire source has been validated. */
 struct bitmap {
     const uint8_t *pixels;
-    unsigned w, h, stride;
-    int bottom_up, bgr;
+    unsigned w, h;
 };
 
 static uint32_t sample(const struct bitmap *b, unsigned x, unsigned y) {
-    if (b->bottom_up) y = b->h-1-y;
-    const uint8_t *p = b->pixels + y*b->stride + x*3;
-    return b->bgr ? ((uint32_t)p[2]<<16 | p[1]<<8 | p[0]) : rgb(p);
+    return rgb(b->pixels + (y*b->w+x)*3);
 }
 
 /* Uniform cover scale, with a centered crop for both preview and desktop. */
@@ -147,7 +145,7 @@ static int load_wall(int index) {
         src += 6;
     }
     if (remaining) return 0;
-    struct bitmap b = {(uint8_t *)frame,WALL_W,WALL_H,WALL_W*3,0,0};
+    struct bitmap b = {(uint8_t *)frame,WALL_W,WALL_H};
     render_wall(&b,wall,width,height);
     wallpaper = index;
     wallpaper_name[0] = 0;
@@ -158,57 +156,13 @@ static uint32_t preview_pixels[GALLERY_ROWS][PREVIEW_W*PREVIEW_H];
 static uint32_t preview_id[GALLERY_ROWS];
 static int fallback, missing_source;
 
-/* BITMAPINFOHEADER, uncompressed BGR24. Bound dimensions before arithmetic. */
-static struct bitmap incoming;
-static unsigned received, total;
-
-void cancel_bmp(void) {
-    if (received) damage((Rect){0,0,width,height});
-    received = total = 0;
+void cancel_png(void) {
+    if (png_busy()) damage((Rect){0,0,width,height});
+    png_reset();
 }
 
-static enum label begin_bmp(const char *name) {
-    uint8_t buf[54];
-    int n = fat_read(name,0,buf,sizeof(buf));
-    if (n < 0) return n == FAT_ERR_NOTFOUND ? MISSING_FILE : IO_ERROR;
-    if (n != 54 || buf[0]!='B' || buf[1]!='M') return BAD_IMAGE;
-    if (le32(buf+14)!=40 || le32(buf+26)!=0x00180001 || le32(buf+30)!=0)
-        return UNSUPPORTED_IMAGE;
-    unsigned w = le32(buf+18), h = le32(buf+22);
-    int bottom_up = !(h & 0x80000000u);
-    if (!bottom_up) h = 0u-h;
-    if (!w || !h) return BAD_IMAGE;
-    if (w > WALL_W || h > WALL_H) return LARGE_IMAGE;
-    unsigned stride = (3*w+3)&~3u, bytes = stride*h;
-    if (le32(buf+10)!=54 || le32(buf+2)!=54+bytes ||
-        (le32(buf+34) && le32(buf+34)!=bytes)) return BAD_IMAGE;
-    total = bytes+54;
-    incoming = (struct bitmap){(uint8_t *)frame+54,w,h,stride,bottom_up,1};
-    kmemcpy(frame,buf,54);
-    received = 54;
-    return LABEL_COUNT;
-}
-
-/* Return to the event loop between IDE reads. Use the existing scene buffer
-   for staging, keeping the previous wall intact even on a short read. */
-static enum label read_bmp(const char *name, unsigned limit) {
-    if (!received) {
-        enum label error = begin_bmp(name);
-        if (error != LABEL_COUNT) return error;
-    }
-    unsigned chunk = total-received;
-    if (chunk > limit) chunk = limit;
-    int n = fat_read(name,received,(uint8_t *)frame+received,chunk+(received+chunk == total));
-    if (n < 0) return IO_ERROR;
-    if ((unsigned)n != chunk) return BAD_IMAGE;
-    received += chunk;
-    return received == total ? LABEL_COUNT : LOADING_IMAGE;
-}
-
-int bmp_progress(void) { return total ? received*100/total : 0; }
-
-/* Keep the original digit format. B<digit>:<8.3> also remembers which
-   built-in to restore if the custom file disappears or becomes invalid. */
+/* P<digit>:<8.3> keeps a built-in fallback. Recognize old BMP records
+   so users can replace them, but never open the legacy image. */
 static int read_choice(int *index, char *name) {
     char value[17];
     int n = fat_read(PREF_FILE,0,value,sizeof(value));
@@ -217,12 +171,16 @@ static int read_choice(int *index, char *name) {
         *index = value[0]-'0';
         return 1;
     }
-    if (n < 8 || n > 15 || value[0]!='B' || value[1]<'0' || value[1]>'9' ||
-        value[2]!=':' || value[n-4]!='.' || (value[n-3]|32)!='b' ||
-        (value[n-2]|32)!='m' || (value[n-1]|32)!='p') return 0;
+    if (n < 8 || n > 15 || value[1]<'0' || value[1]>'9' ||
+        value[2]!=':' || value[n-4]!='.') return 0;
+    const char *suffix = value[0] == 'P' ? "png" : value[0] == 'B' ? "bmp" : 0;
+    if (!suffix) return 0;
+    for (int i = 0; i < 3; i++)
+        if ((value[n-3+i]|32) != suffix[i]) return 0;
     for (int i = 3; i < n-4; i++)
         if (value[i] <= ' ' || value[i]=='.' || value[i]=='/' || value[i]=='\\') return 0;
     *index = value[1]-'0';
+    if (value[0] == 'B') return 1;
     kmemcpy(name,value+3,n-3);
     name[n-3] = 0;
     return 1;
@@ -243,33 +201,31 @@ void choose_wallpaper(int index) {
     save_failed = !save_choice(&value,1);
 }
 
-enum label preview_bmp(const char *name, int slot, int apply) {
-    enum label error = read_bmp(name,32*1024);
+enum label preview_png(const char *name, int slot, int apply) {
+    struct png_image image;
+    enum label error = png_step(name,(uint8_t *)frame,&image);
     if (error == LOADING_IMAGE) return error;
-    cancel_bmp();
+    cancel_png();
     if (error != LABEL_COUNT) return error;
-    struct bitmap b = incoming;
-    uint32_t id = 2166136261u;
-    for (unsigned i = 0; i < b.stride*b.h+54; i++)
-        id = (id ^ ((uint8_t *)frame)[i])*16777619u;
+    struct bitmap b = {(uint8_t *)frame,image.width,image.height};
     if (!apply) {
         render_wall(&b,preview_pixels[slot],PREVIEW_W,PREVIEW_H);
-        preview_id[slot] = id;
+        preview_id[slot] = image.file_id;
     } else {
-        if (id != preview_id[slot]) return CHANGED_IMAGE;
-        char value[16] = {'B','0'+fallback,':'};
+        if (image.file_id != preview_id[slot]) return CHANGED_IMAGE;
+        char value[16] = {'P','0'+fallback,':'};
         unsigned len = kstrlen(name);
         kmemcpy(value+3,name,len);
         if (!save_choice(value,len+3)) return UNSAVED;
         render_wall(&b,wall,width,height);
         wallpaper = -1;
         kmemcpy(wallpaper_name,name,len+1);
-        save_failed = 0;
+        missing_source = save_failed = 0;
     }
     return LABEL_COUNT;
 }
 
-void draw_bmp_preview(Rect r, int slot) {
+void draw_png_preview(Rect r, int slot) {
     if (!intersects(r)) return;
     for (int y = 0; y < r.h; y++)
         for (int x = 0; x < r.w; x++)
@@ -303,9 +259,15 @@ int ui_init(void) {
     theme = &themes[light];
     char name[13] = {0};
     read_choice(&fallback,name);
-    int loaded = name[0] && read_bmp(name,sizeof(frame)) == LABEL_COUNT;
-    cancel_bmp();
-    if (loaded) {
+    struct png_image image;
+    enum label result = MISSING_FILE;
+    if (name[0]) {
+        do result = png_step(name,(uint8_t *)frame,&image);
+        while (result == LOADING_IMAGE);
+    }
+    cancel_png();
+    if (result == LABEL_COUNT) {
+        struct bitmap incoming = {(uint8_t *)frame,image.width,image.height};
         render_wall(&incoming,wall,width,height);
         wallpaper = -1;
         kmemcpy(wallpaper_name,name,sizeof(name));
@@ -408,12 +370,12 @@ static void draw_cursor(int x, int y, int edges) {
     else bibata(x,y,classic);
 }
 
-/* During a BMP read, frame temporarily contains file bytes. Recompose only
+/* During PNG decoding, frame temporarily holds RGB pixels. Recompose only
    damaged rectangles (including the old and new cursor) in bounded strips,
    present them and restore their staging bytes. The normal fast path resumes
    with a full scene repaint when the transfer ends or is cancelled. */
 static int present_transfer(int x, int y, int edges) {
-    static uint32_t scratch[96*1024];
+    static uint32_t scratch[48*1024]; /* Leave room for the PNG stream under 24 MiB. */
     for (int i = 0; i < count; i++) {
         Rect r = pending[i];
         int rows = (sizeof(scratch)/sizeof(*scratch))/r.w;
@@ -444,7 +406,7 @@ int present(int x, int y, int edges) {
     int moved = edges != last_edges || cursor.x != last.x || cursor.y != last.y || cursor.w != last.w || cursor.h != last.h;
     int first = !last.w;
     if (!first && !count && !moved) return 0;
-    if (received) {
+    if (png_busy()) {
         if (moved) { damage(last); damage(cursor); }
         int rc = present_transfer(x,y,edges);
         last = cursor;

@@ -14,7 +14,7 @@ enum label {
     NO_SPACE, RESERVED_FILE, MISSING_FILE, IO_ERROR, REMOVE_LINK, UNPIN_APP,
     SUNSET, AURORA, ARCH, SILK, JADE, RINGS, LOAD_WALL, DISK_WALLS, APPLY_WALL,
     PICK_WALL, NO_IMAGES, UNSUPPORTED_IMAGE, BAD_IMAGE, LARGE_IMAGE, CHANGED_IMAGE, LOADING_IMAGE,
-    LANGUAGE, RUSSIAN, ENGLISH, BMP_LIMITS, BMP_FORMAT, LABEL_COUNT
+    LANGUAGE, RUSSIAN, ENGLISH, PNG_LIMITS, PNG_FORMAT, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -50,10 +50,9 @@ extern int wallpaper, save_failed;
 #define PREVIEW_W 400
 #define PREVIEW_H 225
 extern char wallpaper_name[13];
-void cancel_bmp(void);
-int bmp_progress(void);
-enum label preview_bmp(const char *name, int slot, int apply);
-void draw_bmp_preview(Rect r, int slot);
+void cancel_png(void);
+enum label preview_png(const char *name, int slot, int apply);
+void draw_png_preview(Rect r, int slot);
 void choose_wallpaper(int index);
 void thumbnail(Rect r, int index);
 void damage(Rect r);

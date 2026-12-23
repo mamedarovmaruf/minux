@@ -288,47 +288,52 @@ In **Настройки → Оформление**, choose Светлая or Т�
 
 ### Wallpapers and the FAT16 gallery
 
-Click one of the ten built-in previews in **Настройки → Обои** to switch immediately.
-**Загрузить обои** opens a paged gallery of image files in the FAT16 root. Select a row
-to preview it, then use **Применить**. **Отмена**, Esc and closing Settings discard the
-preview. Supported files are Windows BMP3 (40-byte BITMAPINFOHEADER, pixel offset 54),
-uncompressed 24-bit BGR, up to 1920 × 1080, with a FAT 8.3 name ending in .BMP.
-The gallery identifies common unsupported extensions including JPG and PNG.
-It centers the image and crops to fill the screen.
+Click a built-in preview in **Настройки → Обои** (**Settings → Wallpapers**) to
+switch immediately. **Загрузить обои** (**Load wallpaper**) lists PNG files in the
+FAT16 root, five per page. Select a thumbnail to preview it and click **Применить**
+(**Apply**) to save. **Отмена** (**Cancel**), Esc or closing Settings discards the
+preview. Images are scaled uniformly and cropped around the center to fill the
+screen. Transparent pixels are composited over black.
 
-On Fedora install ImageMagick and mtools. **Shut down QEMU** before accessing the disk
-from the host. Run these commands from the repository root with an existing formatted
-Minux disk and an unused destination name. The image is a FAT volume without a partition table.
+Use a FAT 8.3 name such as `BEACON.PNG`. Maximum dimensions are 1920 × 1080,
+with a 32 MiB input limit and subject to available disk space. Grayscale, indexed,
+RGB, grayscale with alpha, RGBA and Adam7 interlacing are supported. BMP files
+are no longer listed. Renaming a BMP to PNG does not convert it.
+
+On Fedora install mtools. **Shut down QEMU** before accessing the disk from the
+host. From the repository root, copy an existing PNG directly to an unused copy
+of a formatted Minux disk. The image is a FAT volume without a partition table.
 
 ```sh
-sudo dnf install ImageMagick mtools
+sudo dnf install mtools
 cp disk.img "$HOME/minux-wallpaper-test.img"
-magick "$HOME/Pictures/photo.jpg" -auto-orient -resize '1920x1080^' -gravity center \
-  -extent 1920x1080 -background black -alpha remove -alpha off -colorspace sRGB \
-  -type TrueColor -depth 8 BMP3:"$HOME/BEACON.BMP"
-mcopy -i "$HOME/minux-wallpaper-test.img" "$HOME/BEACON.BMP" ::BEACON.BMP
+mcopy -i "$HOME/minux-wallpaper-test.img" "$HOME/Pictures/photo.png" ::BEACON.PNG
 mdir -i "$HOME/minux-wallpaper-test.img" ::
 CC=gcc cargo run -- --clean --no-run
 GDK_BACKEND=x11 qemu-system-x86_64 -kernel build/kernel.elf -vga std \
   -drive file="$HOME/minux-wallpaper-test.img",format=raw,if=ide
 ```
 
-For normal use, target the project's disk.img instead of the test copy after making
-a backup, then run `GDK_BACKEND=x11 CC=gcc cargo run -- --clean`. Do not use
-`--new-disk` as it erases the guest filesystem. A full-size BMP occupies about 6 MiB.
+For normal use, back up `disk.img`, copy the PNG there with mcopy and run
+`GDK_BACKEND=x11 CC=gcc cargo run -- --clean`. Avoid `--new-disk` as it erases
+the guest filesystem.
 
-MINUX.WAL accepts the original single digit for built-ins. A custom selection stores
-the previous built-in number and the BMP name. Keep the BMP on the disk. If it is
-missing or invalid at boot, the saved built-in is used. A failed custom import or
-settings write leaves the current background in place. Built-ins can still be used
-for the session if saving fails. Theme and shortcut files are independent.
+`MINUX.WAL` stores a single digit for built-ins or a record such as
+`P4:BEACON.PNG` for a custom wallpaper. Keep the PNG on disk. If it is missing
+or invalid at boot, Minux restores the saved built-in (number 4 in this example).
+Legacy records such as `B4:BEACON.BMP` also restore that built-in without
+modifying the BMP or rewriting the record. A new selection replaces the record.
+A failed PNG import or settings write leaves the current wallpaper intact.
 
-ImageMagick prepares 1920 × 1080 backgrounds and 160 × 90 thumbnails. The builder
-encodes horizontal RGB gradients with up to three levels of channel error.
-The desktop reuses its scene buffer for decoding and stages BMP reads in bounded
-chunks. Only the current page of five previews is cached. The build also renders
-DejaVu Sans labels and DejaVu Sans Mono glyphs. No kernel image decoder is required.
-
+The desktop decodes PNGs in user space with the scanline decoder from
+[Pngle](https://github.com/kikuchan/pngle/tree/b1c68193f1d3f8642b3e0e095d457a828038e6fb)
+and the streaming inflater from
+[miniz](https://github.com/richgel999/miniz/tree/347653fb1b4dec254f71cebe3b6ca40fdaeab458).
+Both are adapted for freestanding C with their MIT notices in the source.
+The decoder uses fixed storage, reads up to 32 KiB at a time and stages RGB
+pixels in the existing scene buffer. Only the current page of previews is cached.
+ImageMagick is still used at build time for the built-in wallpapers, thumbnails
+and fonts.
 
 The desktop draws antialiased icons, thin rounded borders, soft shadows and translucent panels without live blur. Standalone MOS keeps the original console font.
 

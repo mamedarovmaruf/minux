@@ -1,4 +1,5 @@
 #include "gallery.h"
+#include "png.h"
 #include "fat.h"
 #include "kstring.h"
 
@@ -15,15 +16,8 @@ static int extension(const char *name, const char *suffix) {
     return 1;
 }
 
-static int image_file(const char *name) {
-    static const char *ext[] = {".bmp",".png",".jpg",".gif",".tga",".pcx",".ppm",".tif"};
-    for (unsigned i = 0; i < sizeof(ext)/sizeof(*ext); i++)
-        if (extension(name,ext[i])) return 1;
-    return 0;
-}
-
 static void read_page(void) {
-    cancel_bmp();
+    cancel_png();
     active = -1;
     applying = progress = 0;
     uint32_t cursor = 0;
@@ -33,7 +27,7 @@ static void read_page(void) {
     selected = -1;
     status = NO_IMAGES;
     while ((rc = fat_readdir(&cursor,&entry)) > 0) {
-        if (entry.is_dir || !image_file(entry.name)) continue;
+        if (entry.is_dir || !extension(entry.name,".png")) continue;
         if (skip) { skip--; continue; }
         if (count == GALLERY_ROWS) { more = 1; break; }
         entries[count++] = entry;
@@ -41,8 +35,8 @@ static void read_page(void) {
     if (rc < 0) { count = 0; status = IO_ERROR; return; }
     for (int i = 0; i < count; i++) {
         const char *name = entries[i].name;
-        errors[i] = extension(name,".bmp") ? LOADING_IMAGE : UNSUPPORTED_IMAGE;
-        if (errors[i] == LOADING_IMAGE && (selected < 0 || !kstrcmp(name,wallpaper_name)))
+        errors[i] = LOADING_IMAGE;
+        if (selected < 0 || !kstrcmp(name,wallpaper_name))
             selected = i;
     }
     if (count) {
@@ -53,7 +47,7 @@ static void read_page(void) {
 
 int gallery_open(void) { return opened; }
 void gallery_close(void) {
-    cancel_bmp();
+    cancel_png();
     opened = 0;
 }
 
@@ -65,9 +59,9 @@ void gallery_step(Rect r) {
             if (errors[i] == LOADING_IMAGE) { active = i; break; }
         if (active < 0) return;
     }
-    enum label result = preview_bmp(entries[active].name,active,applying);
+    enum label result = preview_png(entries[active].name,active,applying);
     if (result == LOADING_IMAGE) {
-        int next = bmp_progress()/10;
+        int next = png_progress()/10;
         if (progress != next) {
             progress = next;
             damage((Rect){r.x+327,r.y+368,400,4});
@@ -96,13 +90,13 @@ static int hit(Rect r, int x, int y) {
 
 void gallery_draw(Rect r) {
     label(DISK_WALLS,r.x+20,r.y+66,TEXT);
-    centered(BMP_LIMITS,(Rect){r.x+408,r.y+50,320,32},MUTED);
+    centered(PNG_LIMITS,(Rect){r.x+408,r.y+50,320,32},MUTED);
     box((Rect){r.x+18,r.y+86,r.w-36,1},0,EDGE);
     for (int i = 0; i < count; i++) {
         Rect t = row(r,i);
         if (selected == i) tint(t,8,accent,65);
         Rect icon = {t.x+7,t.y+6,72,41};
-        if (errors[i] == LABEL_COUNT) draw_bmp_preview(icon,i);
+        if (errors[i] == LABEL_COUNT) draw_png_preview(icon,i);
         else {
             box(icon,6,PANEL);
             if (errors[i] == LOADING_IMAGE) ascii_text("...",icon.x+24,icon.y+20,MUTED);
@@ -112,7 +106,7 @@ void gallery_draw(Rect r) {
     }
     Rect view = {r.x+327,r.y+105,PREVIEW_W,PREVIEW_H};
     box((Rect){view.x-3,view.y-3,view.w+6,view.h+6},5,EDGE);
-    if (selected >= 0 && errors[selected] == LABEL_COUNT) draw_bmp_preview(view,selected);
+    if (selected >= 0 && errors[selected] == LABEL_COUNT) draw_png_preview(view,selected);
     else box(view,3,PANEL);
     if (status != LABEL_COUNT) {
         box(view,3,PANEL);
@@ -140,7 +134,7 @@ void gallery_click(Rect r, int x, int y) {
     if (hit(action(r,0),x,y)) { gallery_close(); return; }
     if (applying) return;
     if (hit(action(r,1),x,y) && status == LABEL_COUNT) {
-        cancel_bmp();
+        cancel_png();
         active = selected;
         progress = 0;
         applying = 1;
