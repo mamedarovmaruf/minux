@@ -17,7 +17,7 @@ extern const uint8_t _binary_trash_empty96_rgba_start[];
 extern const uint8_t _binary_trash_filled96_rgba_start[];
 
 static int light_theme;
-static int hover_x=-1, hover_y=-1, pressed=-1;
+static int hover_x=-1, hover_y=-1, hover_action=-1, pressed=-1;
 static uint32_t bg, panel, header, border, ink, muted, accent, danger, disabled, row_alt, selected_bg;
 
 static void load_theme(void) {
@@ -112,6 +112,10 @@ static int action_at(int x,int y) {
     for(int id=1;id<=5;id++)if(inside_rect(action_rect(id),x,y))return id;
     return -1;
 }
+static int button_at(int x,int y) {
+    for(int id=1;id<=5;id++)if(inside_rect(action_rect(id),x,y))return id;
+    return -1;
+}
 static void button(int id,const char *caption,int enabled) {
     struct win_rect r=action_rect(id);
     int over=enabled&&inside_rect(r,hover_x,hover_y), down=enabled&&pressed==id;
@@ -180,13 +184,30 @@ int main(void) {
     for(;;) {
         struct win_event e; int rc=win_event(&e);
         if(rc<0)break;
-        if(!rc){sys_sleep(10);continue;}
+        if(!rc){
+            static uint32_t theme_poll;
+            uint32_t now=sys_uptime_ms();
+            if(now-theme_poll>=250){
+                theme_poll=now;
+                char value=0;
+                int n=fat_read("MINUX.THM",0,&value,1);
+                int next=n==1&&value=='1';
+                if(next!=light_theme)draw();
+            }
+            sys_sleep(10);continue;
+        }
         if(e.input.type==INPUT_CLOSE)break;
         if(e.input.type==INPUT_RESIZE) {
             if(e.x>0&&e.y>0&&(uint64_t)e.x*(uint64_t)e.y<=WIN_MAX_PIXELS){width=(unsigned)e.x;height=(unsigned)e.y;draw();}
             continue;
         }
-        if(e.input.type==INPUT_POINTER){hover_x=e.x;hover_y=e.y;draw();continue;}
+        if(e.input.type==INPUT_POINTER){
+            int target=button_at(e.x,e.y);
+            if(target!=hover_action){
+                hover_x=e.x; hover_y=e.y; hover_action=target; draw();
+            }
+            continue;
+        }
         if(e.input.type!=INPUT_BUTTON||e.input.code!=BTN_LEFT)continue;
         hover_x=e.x; hover_y=e.y;
         int target=action_at(e.x,e.y);
