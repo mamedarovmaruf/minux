@@ -298,6 +298,10 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
     let english = "assets/desktop-labels-en.txt";
     let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), "assets/trash.webp".into(), "assets/trash1.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
+    for (app, size) in [("mos",24),("mos",42),("mos",66),("quill",24),("quill",42),("quill",66),
+                        ("trash",24),("trash",42),("trash",66),("trash1",24),("trash1",42),("trash1",66)] {
+        deps.push(out.join(format!("{app}{size}.rgba")));
+    }
     if is_stale(&object, &deps) {
         let tool = find_first(&["magick".into(), "convert".into()])
             .ok_or("Install ImageMagick with WebP support and fonts-dejavu-core")?;
@@ -337,7 +341,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         fs::write(out.join("thumbs.rgb"), thumbs).map_err(|e| e.to_string())?;
 
         // Strip the transparent margin before scaling the same artwork for each surface.
-        for (app, size) in [("mos",24), ("mos",42), ("mos",66), ("quill",24), ("quill",42), ("quill",66)] {
+        for (app, size) in [("mos",24), ("mos",42), ("mos",66), ("quill",24), ("quill",42), ("quill",66),
+                            ("trash",24), ("trash",42), ("trash",66), ("trash1",24), ("trash1",42), ("trash1",66)] {
             let mut icon = Command::new(&tool);
             icon.arg(format!("assets/{app}.webp")).args(["-trim", "+repage", "-filter", "Lanczos", "-resize"])
                 .arg(format!("{size}x{size}")).args(["-background", "none", "-gravity", "center", "-extent"])
