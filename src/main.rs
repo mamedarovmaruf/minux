@@ -423,6 +423,28 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
     Ok(object)
 }
 
+fn trash_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, String> {
+    let object = out.join("trash_assets.o");
+    let deps = [PathBuf::from("assets/trash.webp"), PathBuf::from("assets/trash1.webp"),
+                PathBuf::from("src/main.rs"), out.join("trash_empty96.rgba"), out.join("trash_filled96.rgba")];
+    if is_stale(&object, &deps) {
+        let tool = find_first(&["magick".into(), "convert".into()])
+            .ok_or("Install ImageMagick with WebP support")?;
+        for (source, name) in [("trash.webp", "trash_empty96"), ("trash1.webp", "trash_filled96")] {
+            let mut icon = Command::new(&tool);
+            icon.arg(format!("assets/{source}")).args(["-trim", "+repage", "-filter", "Lanczos", "-resize", "96x96",
+                "-background", "none", "-gravity", "center", "-extent", "96x96", "-depth", "8"])
+                .arg(format!("rgba:{}/{name}.rgba", out.display()));
+            run_step(log, icon)?;
+        }
+        let mut ld = Command::new(&tc.ld);
+        ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386", "-o", "trash_assets.o",
+                                  "trash_empty96.rgba", "trash_filled96.rgba"]);
+        run_step(log, ld)?;
+    }
+    Ok(object)
+}
+
 fn build_user_program(log: &Log, tc: &Toolchain, out_dir: &Path, name: &str) -> Result<PathBuf, String> {
     let prog_dir = Path::new(USER_DIR).join(name);
     let lib_dir = Path::new(USER_DIR).join("lib");
@@ -475,6 +497,9 @@ fn build_user_program(log: &Log, tc: &Toolchain, out_dir: &Path, name: &str) -> 
     }
     if name == "desktop" {
         objects.push(desktop_assets(log, tc, out_dir)?);
+    }
+    if name == "trash" {
+        objects.push(trash_assets(log, tc, out_dir)?);
     }
     let elf = out_dir.join(format!("{name}.elf"));
     let mut deps = objects.clone();
