@@ -598,17 +598,14 @@ void gear(int x, int y, uint32_t c, uint32_t bg) {
 }
 
 void trash_icon(int x, int y, int size, int filled) {
-    int w = size/2, h = size*3/8, r = size/9;
-    uint32_t blue = 0x5384be, lid = 0x3f454d, paper = 0xf7fbff;
-    box((Rect){x-w+2,y-h+5,2*w-4,2*h-3},r,blue);
-    box((Rect){x-w+5,y-h+8,2*w-10,2*h-10},r,0x87b9ec);
-    if (filled) {
-        box((Rect){x-w+4,y-h+2,2*w-8,h/2},r,paper);
-        stroke(x-2,y-h+4,5,3,2,blue);
-        stroke(x+3,y-h+1,5,-3,2,blue);
-    }
-    box((Rect){x-w-2,y-h,2*w+4,size/6},r,lid);
-    box((Rect){x-size/5,y-h-size/10,2*size/5,size/9},r,lid);
+    extern const uint8_t _binary_trash24_rgba_start[], _binary_trash42_rgba_start[], _binary_trash66_rgba_start[];
+    extern const uint8_t _binary_trash124_rgba_start[], _binary_trash142_rgba_start[], _binary_trash166_rgba_start[];
+    const uint8_t *p;
+    if (filled) p = size == 24 ? _binary_trash124_rgba_start :
+                      size == 42 ? _binary_trash142_rgba_start : _binary_trash166_rgba_start;
+    else p = size == 24 ? _binary_trash24_rgba_start :
+             size == 42 ? _binary_trash42_rgba_start : _binary_trash66_rgba_start;
+    app_icon(x,y,size,p);
 }
 
 void power_icon(int x, int y, uint32_t c, uint32_t bg) {

@@ -296,7 +296,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                   "assets/Waves.webp", "assets/Islands.webp", "assets/Saturn.webp", "assets/Minux.webp"];
     let labels = "assets/desktop-labels.txt";
     let english = "assets/desktop-labels-en.txt";
-    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
+    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), "assets/trash.webp".into(), "assets/trash1.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
     if is_stale(&object, &deps) {
         let tool = find_first(&["magick".into(), "convert".into()])
@@ -410,7 +410,9 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
         ld.current_dir(out).args(["-r", "-b", "binary", "-m", "elf_i386",
                                   "-o", "desktop_assets.o", "walls.bin", "thumbs.rgb", "labels.gray", "mono.gray", "mono16.gray",
                                   "mos24.rgba", "mos42.rgba", "mos66.rgba",
-                                  "quill24.rgba", "quill42.rgba", "quill66.rgba"]);
+                                  "quill24.rgba", "quill42.rgba", "quill66.rgba",
+                                  "trash24.rgba", "trash42.rgba", "trash66.rgba",
+                                  "trash124.rgba", "trash142.rgba", "trash166.rgba"]);
         run_step(log, ld)?;
     }
     Ok(object)
