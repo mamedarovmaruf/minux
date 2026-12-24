@@ -74,6 +74,7 @@ void quill_icon(int x, int y, int size);
 void terminal_icon(int x, int y, int size);
 void gear(int x, int y, uint32_t color, uint32_t bg);
 void power_icon(int x, int y, uint32_t color, uint32_t bg);
+void trash_icon(int x, int y, int size, int filled);
 Rect cell(Rect r, int x, int y);
 void console(Rect r, const struct tty_screen *s, int focus);
 

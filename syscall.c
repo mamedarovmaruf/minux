@@ -544,6 +544,28 @@ uint32_t syscall_handler(struct regs *r) {
         if (user_str_len(a, NAME_MAX_LEN) < 0) { ret = FAT_ERR_NAME; break; }
         ret = fat_remove((const char *)(uintptr_t)a);
         break;
+    case SYS_FAT_TRASH_DELETE:
+        if (user_str_len(a, FAT_NAME_MAX+1) < 0) { ret = FAT_ERR_NAME; break; }
+        ret = fat_trash_delete((const char *)(uintptr_t)a);
+        break;
+    case SYS_FAT_TRASH_READDIR:
+        if (!user_range_ok(a, sizeof(uint32_t)) || !user_range_ok(b, sizeof(struct fat_trash_entry))) { ret = -1; break; }
+        ret = fat_trash_readdir((uint32_t *)(uintptr_t)a, (struct fat_trash_entry *)(uintptr_t)b);
+        break;
+    case SYS_FAT_TRASH_RESTORE:
+        if (user_str_len(a, FAT_NAME_MAX+1) < 0 || user_str_len(b, FAT_NAME_MAX+1) < 0) { ret = FAT_ERR_NAME; break; }
+        ret = fat_trash_restore((const char *)(uintptr_t)a, (const char *)(uintptr_t)b);
+        break;
+    case SYS_FAT_TRASH_REMOVE:
+        if (user_str_len(a, FAT_NAME_MAX+1) < 0) { ret = FAT_ERR_NAME; break; }
+        ret = fat_trash_remove((const char *)(uintptr_t)a);
+        break;
+    case SYS_FAT_TRASH_EMPTY:
+        ret = fat_trash_empty();
+        break;
+    case SYS_FAT_TRASH_HAS_ITEMS:
+        ret = fat_trash_has_items();
+        break;
     case SYS_FAT_READ:      /* name, offset, buf, len */
         if (user_str_len(a, NAME_MAX_LEN) < 0 || !user_range_ok(c, d)) { ret = FAT_ERR_NAME; break; }
         ret = fat_read((const char *)(uintptr_t)a, b, (void *)(uintptr_t)c, d);

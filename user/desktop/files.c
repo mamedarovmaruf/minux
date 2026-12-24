@@ -35,7 +35,8 @@ void files_refresh(void) {
     struct fat_entry entry;
     count = more = 0;
     while ((rc = fat_readdir(&cursor,&entry)) > 0) {
-        if (entry.is_dir || seen++ < page*ROWS) continue;
+        if (entry.is_dir || fat_is_trash_name(entry.name)) continue;
+        if (seen++ < page*ROWS) continue;
         if (count == ROWS) { more = 1; break; }
         entries[count++] = entry;
     }
@@ -221,7 +222,7 @@ static void submit(void) {
         replace = 1;
         return;
     }
-    int rc = mode == REMOVE ? fat_remove(src) :
+    int rc = mode == REMOVE ? fat_trash_delete(src) :
              operation == COPY_FILE ? fat_copy(src,draft) : fat_rename(src,draft);
     if (rc == FAT_OK) files_refresh();
     else {

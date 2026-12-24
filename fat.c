@@ -968,6 +968,153 @@ done:
     return r;
 }
 
+#define TRASH_META "TRASH.MTA"
+#define TRASH_META_RECORD 32u
+struct __attribute__((packed)) trash_record {
+    char name[13];
+    char storage[13];
+    uint32_t size;
+    uint8_t valid;
+    uint8_t reserved[1];
+};
+_Static_assert(sizeof(struct trash_record) == TRASH_META_RECORD, "trash record layout");
+
+int fat_is_trash_name(const char *name) {
+    if (!name) return 0;
+    if (!kstrcmp(name, TRASH_META)) return 1;
+    if (name[0] != 'T' || name[1] != 'R' || name[7] != '.' ||
+        name[8] != 'B' || name[9] != 'I' || name[10] != 'N' || name[11]) return 0;
+    for (int i = 2; i < 7; i++) if (name[i] < '0' || name[i] > '9') return 0;
+    return 1;
+}
+
+static int trash_meta_size(uint32_t *size) {
+    uint32_t c = 0;
+    struct fat_entry e;
+    while (fat_readdir(&c, &e) > 0) if (!kstrcmp(e.name, TRASH_META)) { *size = e.size; return FAT_OK; }
+    *size = 0;
+    return FAT_ERR_NOTFOUND;
+}
+
+static int trash_record_at(uint32_t index, struct trash_record *r) {
+    uint32_t size;
+    int rc = trash_meta_size(&size);
+    if (rc < 0 || (index + 1) * TRASH_META_RECORD > size) return FAT_ERR_NOTFOUND;
+    int n = fat_read(TRASH_META, index * TRASH_META_RECORD, r, sizeof(*r));
+    return n == (int)sizeof(*r) ? FAT_OK : (n < 0 ? n : FAT_ERR_CORRUPT);
+}
+
+static int trash_mark_invalid(uint32_t index) {
+    uint32_t size;
+    if (trash_meta_size(&size) < 0 || size == 0 || index * TRASH_META_RECORD >= size) return FAT_ERR_NOTFOUND;
+    uint8_t *all = kmalloc(size);
+    if (!all) return FAT_ERR_FULL;
+    int rc = fat_read(TRASH_META, 0, all, size);
+    if (rc == (int)size) {
+        struct trash_record *r = (struct trash_record *)(all + index * TRASH_META_RECORD);
+        r->valid = 0;
+        rc = fat_write(TRASH_META, all, size);
+    }
+    kfree(all);
+    return rc == (int)size || rc == FAT_OK ? FAT_OK : (rc < 0 ? rc : FAT_ERR_IO);
+}
+
+static int trash_next_id(void) {
+    uint32_t c = 0, max = 0;
+    struct fat_entry e;
+    while (fat_readdir(&c, &e) > 0) {
+        if (e.name[0] != 'T' || e.name[1] != 'R') continue;
+        uint32_t n = 0;
+        int ok = 1;
+        for (int i = 2; i < 7; i++) { if (e.name[i] < '0' || e.name[i] > '9') { ok = 0; break; } n = n * 10 + e.name[i] - '0'; }
+        if (ok && n >= max) max = n + 1;
+    }
+    return max > 99999 ? -1 : (int)max;
+}
+
+int fat_trash_delete(const char *name) {
+    if (fat_is_trash_name(name)) return FAT_ERR_NAME;
+    uint32_t c = 0; struct fat_entry e; int found = 0;
+    while (fat_readdir(&c, &e) > 0) if (!kstrcmp(e.name, name)) { found = 1; if (e.is_dir) return FAT_ERR_ISDIR; break; }
+    if (!found) return FAT_ERR_NOTFOUND;
+    int id = trash_next_id();
+    if (id < 0) return FAT_ERR_FULL;
+    char storage[13];
+    storage[0] = 'T'; storage[1] = 'R';
+    for (int i = 6; i >= 2; i--) { storage[i] = '0' + id % 10; id /= 10; }
+    storage[7] = '.'; storage[8] = 'B'; storage[9] = 'I'; storage[10] = 'N'; storage[11] = 0;
+    int rc = fat_copy(name, storage);
+    if (rc < 0) return rc;
+    struct trash_record r;
+    kmemset(&r, 0, sizeof(r));
+    kmemcpy(r.name, name, kstrlen(name) + 1);
+    kmemcpy(r.storage, storage, kstrlen(storage) + 1);
+    r.size = e.size; r.valid = 1;
+    rc = fat_append(TRASH_META, &r, sizeof(r));
+    if (rc < 0) { fat_remove(storage); return rc; }
+    rc = fat_remove(name);
+    if (rc < 0) { fat_remove(storage); return rc; }
+    return FAT_OK;
+}
+
+int fat_trash_readdir(uint32_t *cursor, struct fat_trash_entry *out) {
+    uint32_t index = *cursor / TRASH_META_RECORD;
+    struct trash_record r;
+    while (trash_record_at(index, &r) == FAT_OK) {
+        index++; *cursor = index * TRASH_META_RECORD;
+        if (!r.valid || !r.name[0] || !r.storage[0]) continue;
+        kmemcpy(out->name, r.name, sizeof(out->name));
+        kmemcpy(out->storage, r.storage, sizeof(out->storage));
+        out->size = r.size;
+        return 1;
+    }
+    *cursor = 0xFFFFFFFF; return 0;
+}
+
+static int trash_find(const char *storage, uint32_t *index, struct trash_record *out) {
+    uint32_t i = 0;
+    while (trash_record_at(i, out) == FAT_OK) {
+        if (out->valid && !kstrcmp(out->storage, storage)) { *index = i; return FAT_OK; }
+        i++;
+    }
+    return FAT_ERR_NOTFOUND;
+}
+
+int fat_trash_restore(const char *storage, const char *dest) {
+    uint32_t index; struct trash_record r;
+    int rc = trash_find(storage, &index, &r);
+    if (rc < 0) return rc;
+    if (fat_is_trash_name(dest)) return FAT_ERR_NAME;
+    rc = fat_rename(storage, dest);
+    if (rc < 0) return rc;
+    rc = trash_mark_invalid(index);
+    if (rc < 0) { fat_rename(dest, storage); return rc; }
+    return FAT_OK;
+}
+
+int fat_trash_remove(const char *storage) {
+    uint32_t index; struct trash_record r;
+    int rc = trash_find(storage, &index, &r);
+    if (rc < 0) return rc;
+    rc = fat_remove(storage);
+    if (rc < 0) return rc;
+    return trash_mark_invalid(index);
+}
+
+int fat_trash_empty(void) {
+    uint32_t cursor = 0; struct fat_trash_entry e; int first = FAT_OK;
+    while (fat_trash_readdir(&cursor, &e) > 0) {
+        int rc = fat_trash_remove(e.storage);
+        if (rc < 0 && first == FAT_OK) first = rc;
+    }
+    return first;
+}
+
+int fat_trash_has_items(void) {
+    uint32_t cursor = 0; struct fat_trash_entry e;
+    return fat_trash_readdir(&cursor, &e) > 0;
+}
+
 int fat_get_info(struct fat_info *out) {
     int r = not_ready();
     if (r) {
