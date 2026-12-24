@@ -996,6 +996,12 @@ static int trash_meta_size(uint32_t *size) {
     return FAT_ERR_NOTFOUND;
 }
 
+static int trash_storage_exists(const char *name) {
+    uint32_t c = 0; struct fat_entry e;
+    while (fat_readdir(&c, &e) > 0) if (!kstrcmp(e.name, name)) return 1;
+    return 0;
+}
+
 static int trash_record_at(uint32_t index, struct trash_record *r) {
     uint32_t size;
     int rc = trash_meta_size(&size);
@@ -1062,7 +1068,7 @@ int fat_trash_readdir(uint32_t *cursor, struct fat_trash_entry *out) {
     struct trash_record r;
     while (trash_record_at(index, &r) == FAT_OK) {
         index++; *cursor = index * TRASH_META_RECORD;
-        if (!r.valid || !r.name[0] || !r.storage[0]) continue;
+        if (!r.valid || !r.name[0] || !r.storage[0] || !trash_storage_exists(r.storage)) continue;
         kmemcpy(out->name, r.name, sizeof(out->name));
         kmemcpy(out->storage, r.storage, sizeof(out->storage));
         out->size = r.size;
