@@ -17,6 +17,7 @@ static int replace;
 /* Keep one excess character so overlong input cannot become a valid prefix. */
 static char draft[FAT_NAME_MAX+2];
 static void draw_overlay(Rect r);
+static int trash_internal_name(const char *name);
 
 void files_cancel_click(void) { last = -1; }
 
@@ -35,7 +36,7 @@ void files_refresh(void) {
     struct fat_entry entry;
     count = more = 0;
     while ((rc = fat_readdir(&cursor,&entry)) > 0) {
-        if (entry.is_dir || fat_is_trash_name(entry.name)) continue;
+        if (entry.is_dir || trash_internal_name(entry.name)) continue;
         if (seen++ < page*ROWS) continue;
         if (count == ROWS) { more = 1; break; }
         entries[count++] = entry;
@@ -127,6 +128,16 @@ void files_draw(Rect r) {
 
 static int hit(Rect r, int x, int y) {
     return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h;
+}
+
+static int trash_internal_name(const char *name) {
+    if (!name) return 0;
+    if (!kstrcmp(name, "TRASH.MTA")) return 1;
+    if (name[0] != 'T' || name[1] != 'R' || name[7] != '.' ||
+        name[8] != 'B' || name[9] != 'I' || name[10] != 'N' || name[11]) return 0;
+    for (int i = 2; i < 7; i++)
+        if (name[i] < '0' || name[i] > '9') return 0;
+    return 1;
 }
 
 static int reserved(const char *name) {
