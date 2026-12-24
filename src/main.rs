@@ -299,7 +299,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
     let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), "assets/trash.webp".into(), "assets/trash1.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
     for (app, size) in [("mos",24),("mos",42),("mos",66),("quill",24),("quill",42),("quill",66),
-                        ("trash",24),("trash",42),("trash",66),("trash1",24),("trash1",42),("trash1",66)] {
+                        ("trash",30),("trash",52),("trash",66),("trash1",30),("trash1",52),("trash1",66)] {
         deps.push(out.join(format!("{app}{size}.rgba")));
     }
     if is_stale(&object, &deps) {
@@ -342,7 +342,7 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
 
         // Strip the transparent margin before scaling the same artwork for each surface.
         for (app, size) in [("mos",24), ("mos",42), ("mos",66), ("quill",24), ("quill",42), ("quill",66),
-                            ("trash",24), ("trash",42), ("trash",66), ("trash1",24), ("trash1",42), ("trash1",66)] {
+                            ("trash",30), ("trash",52), ("trash",66), ("trash1",30), ("trash1",52), ("trash1",66)] {
             let mut icon = Command::new(&tool);
             icon.arg(format!("assets/{app}.webp")).args(["-trim", "+repage", "-filter", "Lanczos", "-resize"])
                 .arg(format!("{size}x{size}")).args(["-background", "none", "-gravity", "center", "-extent"])
@@ -416,8 +416,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                                   "-o", "desktop_assets.o", "walls.bin", "thumbs.rgb", "labels.gray", "mono.gray", "mono16.gray",
                                   "mos24.rgba", "mos42.rgba", "mos66.rgba",
                                   "quill24.rgba", "quill42.rgba", "quill66.rgba",
-                                  "trash24.rgba", "trash42.rgba", "trash66.rgba",
-                                  "trash124.rgba", "trash142.rgba", "trash166.rgba"]);
+                                  "trash30.rgba", "trash52.rgba", "trash66.rgba",
+                                  "trash130.rgba", "trash152.rgba", "trash166.rgba"]);
         run_step(log, ld)?;
     }
     Ok(object)

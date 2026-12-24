@@ -96,6 +96,7 @@ static int decode(const uint8_t *data, int n) {
 
 static uint8_t saved[sizeof(layout)+1];
 static int saved_size, protected_layout;
+static void save(void);
 
 void shortcuts_load(void) {
     static const uint8_t defaults[] = {'M','S','C',1,0,0,1,0,2,0,0,3,1,NONE};
@@ -103,6 +104,11 @@ void shortcuts_load(void) {
     if (!decode(saved,saved_size)) {
         protected_layout = layout_failed = saved_size != FAT_ERR_NOTFOUND;
         decode(defaults,sizeof(defaults));
+    }
+    struct item *trash = ensure(find_app("trash"));
+    if (trash && !trash->pinned) {
+        trash->pinned = 1;
+        save();
     }
     for (int i = 0; i < count; i++) {
         struct item *s = &layout.items[i];
