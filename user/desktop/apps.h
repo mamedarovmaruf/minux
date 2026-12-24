@@ -9,7 +9,7 @@ enum { APP_COUNT = 3 MINUX_PROGRAMS(OMIT, COUNT_WINDOW) };
 #undef COUNT_WINDOW
 #undef OMIT
 
-enum app_icon { ICON_GENERIC, ICON_QUILL };
+enum app_icon { ICON_GENERIC, ICON_QUILL, ICON_TRASH };
 struct app {
     const char *program, *title;
     enum label builtin;

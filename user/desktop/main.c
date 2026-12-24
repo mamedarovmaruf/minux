@@ -3,6 +3,8 @@
 #include "files.h"
 #include "shortcuts.h"
 #include "ulib.h"
+#include "kstring.h"
+#include "fat.h"
 
 enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
 enum popup { CLOSED, MENU, REMOVE_SHORTCUT, UNPIN, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS, FAILED_TASK, FAILED_MEMORY };
@@ -815,6 +817,9 @@ int main(void) {
         if (resize_edges) resize_drag();
         if (opened(SHELL)) update_tty();
         sync_clients();
+        static int trash_state = -1;
+        int next_trash_state = fat_trash_has_items() > 0;
+        if (next_trash_state != trash_state) { trash_state = next_trash_state; damage_panel(dock()); }
         invalidate(&old);
         if (gallery_open()) gallery_step(palette());
         if (present(mx,my,cursor_edges()) < 0) return 1;

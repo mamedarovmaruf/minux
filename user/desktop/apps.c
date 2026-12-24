@@ -1,5 +1,6 @@
 #include "apps.h"
 #include "files.h"
+#include "fat.h"
 #include "kstring.h"
 #include "programs.h"
 
@@ -33,6 +34,7 @@ void draw_app_icon(const struct app *app, int x, int y, int size) {
         if (size > 24) disk(x,y,size/2,HOVER);
         gear(x,y,TEXT,size > 24 ? HOVER : INK);
     } else if (app->icon == ICON_QUILL) quill_icon(x,y,size);
+    else if (app->icon == ICON_TRASH) trash_icon(x,y,size,fat_trash_has_items() > 0);
     else {
         int w = size/2, h = size*3/8;
         box((Rect){x-w,y-h,2*w,2*h},size/8,MUTED);

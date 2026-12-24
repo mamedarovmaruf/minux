@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "syscall.h"
+#include "fat.h"
 
 void     sys_exit(int code) __attribute__((noreturn));
 void     sys_sleep(uint32_t ms);
@@ -24,6 +25,12 @@ int      sys_tty_open(void);
 int      sys_tty_read(struct tty_screen *out);
 int      sys_tty_input(uint8_t c);
 int      sys_poweroff(void);
+int fat_trash_delete(const char *name);
+int fat_trash_readdir(uint32_t *cursor, struct fat_trash_entry *out);
+int fat_trash_restore(const char *storage, const char *dest);
+int fat_trash_remove(const char *storage);
+int fat_trash_empty(void);
+int fat_trash_has_items(void);
 void     sys_reboot(void) __attribute__((noreturn));
 void     sys_halt(void) __attribute__((noreturn));
 

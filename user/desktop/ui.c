@@ -597,6 +597,18 @@ void gear(int x, int y, uint32_t c, uint32_t bg) {
     disk(x,y,3,c);
 }
 
+void trash_icon(int x, int y, int size, int filled) {
+    extern const uint8_t _binary_trash30_rgba_start[], _binary_trash52_rgba_start[], _binary_trash66_rgba_start[];
+    extern const uint8_t _binary_trash130_rgba_start[], _binary_trash152_rgba_start[], _binary_trash166_rgba_start[];
+    const uint8_t *p;
+    int drawn = size == 24 ? 30 : size == 42 ? 52 : 66;
+    if (filled) p = drawn == 30 ? _binary_trash130_rgba_start :
+                      drawn == 52 ? _binary_trash152_rgba_start : _binary_trash166_rgba_start;
+    else p = drawn == 30 ? _binary_trash30_rgba_start :
+             drawn == 52 ? _binary_trash52_rgba_start : _binary_trash66_rgba_start;
+    app_icon(x,y,drawn,p);
+}
+
 void power_icon(int x, int y, uint32_t c, uint32_t bg) {
     disk(x,y+1,10,c);
     disk(x,y+1,8,bg);

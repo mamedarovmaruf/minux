@@ -142,6 +142,13 @@ int fat_append(const char *name, const void *data, uint32_t len) {
 }
 int fat_get_info(struct fat_info *out) { return sc(SYS_FAT_INFO, P(out), 0, 0, 0); }
 int fat_format(void) { return sc(SYS_FAT_FORMAT, 0, 0, 0, 0); }
+int fat_trash_delete(const char *name) { return sc(SYS_FAT_TRASH_DELETE, P(name), 0, 0, 0); }
+int fat_trash_readdir(uint32_t *cursor, struct fat_trash_entry *out) { return sc(SYS_FAT_TRASH_READDIR, P(cursor), P(out), 0, 0); }
+int fat_trash_restore(const char *storage, const char *dest) { return sc(SYS_FAT_TRASH_RESTORE, P(storage), P(dest), 0, 0); }
+int fat_trash_remove(const char *storage) { return sc(SYS_FAT_TRASH_REMOVE, P(storage), 0, 0, 0); }
+int fat_trash_empty(void) { return sc(SYS_FAT_TRASH_EMPTY, 0, 0, 0, 0); }
+int fat_trash_has_items(void) { return sc(SYS_FAT_TRASH_HAS_ITEMS, 0, 0, 0, 0); }
+
 
 const char *fat_strerror(int err) {
     switch (err) {
