@@ -14,7 +14,10 @@ enum label {
     NO_SPACE, RESERVED_FILE, MISSING_FILE, IO_ERROR, REMOVE_LINK, UNPIN_APP,
     SUNSET, AURORA, DESERT, WAVES, ISLANDS, SATURN, LOAD_WALL, DISK_WALLS, APPLY_WALL,
     PICK_WALL, NO_IMAGES, UNSUPPORTED_IMAGE, BAD_IMAGE, LARGE_IMAGE, CHANGED_IMAGE, LOADING_IMAGE,
-    LANGUAGE, RUSSIAN, ENGLISH, PNG_LIMITS, PNG_FORMAT, LABEL_COUNT
+    LANGUAGE, RUSSIAN, ENGLISH, PNG_LIMITS, PNG_FORMAT,
+    WIDGETS, ADD_WIDGET, REMOVE_WIDGET, CONFIGURE_WIDGET, WIDGET_AVAILABLE,
+    WIDGET_ACTIVE, ANALOG_CLOCK, DIGITAL_CLOCK, DRAG_RESIZE, STYLE,
+    NO_WIDGET_SLOTS, WIDGETS_HELP, CLOCK_UPTIME, LABEL_COUNT
 };
 
 struct rect { int x, y, w, h; };
@@ -77,5 +80,7 @@ void power_icon(int x, int y, uint32_t color, uint32_t bg);
 void trash_icon(int x, int y, int size, int filled);
 Rect cell(Rect r, int x, int y);
 void console(Rect r, const struct tty_screen *s, int focus);
+
+#include "widgets.h"
 
 #endif
