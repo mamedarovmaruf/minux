@@ -5,7 +5,7 @@
 
 #define OMIT(id)
 #define COUNT_WINDOW(id, title, icon) +1
-enum { APP_COUNT = 3 MINUX_PROGRAMS(OMIT, COUNT_WINDOW) };
+enum { APP_COUNT = 4 MINUX_PROGRAMS(OMIT, COUNT_WINDOW) };
 #undef COUNT_WINDOW
 #undef OMIT
 
