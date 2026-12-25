@@ -6,7 +6,7 @@
 #include "kstring.h"
 #include "fat.h"
 
-enum window { NONE, SHELL, PREFS, BROWSER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
+enum window { NONE, SHELL, PREFS, BROWSER, WIDGET_CENTER, CLIENT, WINDOW_COUNT = CLIENT + MAX_TASKS };
 enum popup { CLOSED, MENU, REMOVE_SHORTCUT, UNPIN, CONFIRM_REBOOT, CONFIRM_OFF, FAILED_POWER, FAILED_MOS, FAILED_TASK, FAILED_MEMORY };
 static enum window focus, drag;
 static int resize_edges;
@@ -16,7 +16,7 @@ static const struct app *remove_target;
 static Rect windows[WINDOW_COUNT], normal[WINDOW_COUNT];
 static int minimized[WINDOW_COUNT], maximized[WINDOW_COUNT];
 static int mx, my, grab_x, grab_y;
-static int mos_pid, settings_open, files_open;
+static int mos_pid, settings_open, files_open, widgets_open;
 static enum window order[WINDOW_COUNT];
 static struct tty_screen screen;
 static struct win_update clients[MAX_TASKS];
@@ -50,6 +50,7 @@ static Rect minimum_frame(enum window id) {
     if (id == SHELL) return R(0,0,TTY_COLS*8+32,TTY_ROWS*16+66);
     if (id == BROWSER) return R(0,0,700,448);
     if (id == PREFS) return R(0,0,748,454);
+    if (id == WIDGET_CENTER) return R(0,0,760,500);
     return R(0,0,WIN_MIN_WIDTH+16,WIN_MIN_HEIGHT+48);
 }
 
@@ -57,6 +58,7 @@ static int opened(enum window id) {
     if (id >= CLIENT) return clients[id-CLIENT].serial != 0;
     if (id == SHELL) return mos_pid > 0;
     if (id == BROWSER) return files_open;
+    if (id == WIDGET_CENTER) return widgets_open;
     return id == PREFS && settings_open;
 }
 
@@ -81,6 +83,7 @@ static void focus_window(enum window id) {
         files_refresh();
         damage(windows[id]);
     }
+    if (id == WIDGET_CENTER) widgets_open = 1;
 }
 
 static void raise_window(enum window id) {
@@ -123,7 +126,8 @@ static void close_window(enum window id) {
     } else if (id == BROWSER) {
         files_open = 0;
         files_reset();
-    } else { gallery_close(); settings_open = 0; }
+    } else if (id == PREFS) { gallery_close(); settings_open = 0; }
+    else { widgets_open = 0; }
     if (maximized[id]) windows[id] = normal[id];
     maximized[id] = minimized[id] = 0;
     if (focus == id) focus_window(top_visible());
@@ -151,7 +155,7 @@ static void refresh_dock(void) {
     for (enum window id = SHELL; id < WINDOW_COUNT; id++) {
         if (!opened(id)) continue;
         const char *key = id == SHELL ? "mos" : id == PREFS ? "@settings" :
-                          id == BROWSER ? "@files" : clients[id-CLIENT].program;
+                          id == BROWSER ? "@files" : id == WIDGET_CENTER ? "@widgets" : clients[id-CLIENT].program;
         const struct app *app = find_app(key);
         if (!app) continue;
         int i = 0;
@@ -251,6 +255,7 @@ static void panel(Rect r, uint32_t edge, uint32_t fill) {
 static enum label title_for(enum window id) {
     if (id == BROWSER) return FILES;
     if (id == PREFS) return SETTINGS;
+    if (id == WIDGET_CENTER) return WIDGETS;
     return screen.mode == TTY_SHELL ? MOS : MINO;
 }
 
@@ -266,7 +271,12 @@ static void draw_window(enum window id) {
         box(R(r.x+17,r.y+16,15,10),1,PANEL);
     } else if (id == SHELL) terminal_icon(r.x+24,r.y+20,24);
     else if (id == BROWSER) folder_icon(r.x+24,r.y+20,24);
-    else gear(r.x+24,r.y+20,TEXT,PANEL);
+    else if (id == WIDGET_CENTER) {
+        disk(r.x+24,r.y+20,11,accent);
+        disk(r.x+24,r.y+20,7,PANEL);
+        stroke(r.x+24,r.y+20,0,-6,1,TEXT);
+        stroke(r.x+24,r.y+20,5,2,1,TEXT);
+    } else gear(r.x+24,r.y+20,TEXT,PANEL);
     if (id >= CLIENT) ascii_text(clients[id-CLIENT].title,r.x+46,r.y+20,active ? TEXT : MUTED);
     else label(title_for(id),r.x+46,r.y+20,active ? TEXT : MUTED);
     Rect m = button(r,MINIMIZE), z = button(r,MAXIMIZE);
@@ -290,6 +300,7 @@ static void draw_window(enum window id) {
     stroke(b.x+21,b.y+11,-10,10,1,cross);
     if (id >= CLIENT) { draw_surface(content(r),clients[id-CLIENT].serial); return; }
     if (id == BROWSER) { files_draw(r); return; }
+    if (id == WIDGET_CENTER) { widgets_manager_draw(r); return; }
     if (id == SHELL) {
         console(r,&screen,active && popup == CLOSED);
         return;
@@ -418,6 +429,7 @@ static void draw_popup(void) {
 
 void compose(void) {
     shortcuts_draw(mx,my);
+    widgets_draw(mx,my);
     for (int i = 1; i < WINDOW_COUNT; i++) draw_window(order[i]);
     draw_panels();
     shortcuts_overlay(mx,my);
@@ -450,7 +462,9 @@ static int edges_at(enum window id) {
 
 static int cursor_edges(void) {
     if (popup != CLOSED || shortcut_active()) return 0;
-    return drag ? resize_edges : edges_at(under_pointer());
+    if (drag) return resize_edges;
+    int e = edges_at(under_pointer());
+    return e ? e : widgets_cursor_edges(mx,my);
 }
 
 static int set_geometry(enum window id, Rect next) {
@@ -489,6 +503,7 @@ static void launch_app(const struct app *app, const char *file) {
     if (app->builtin == MOS) { activate(SHELL); return; }
     if (app->builtin == SETTINGS) { activate(PREFS); return; }
     if (app->builtin == FILES) { files_reset(); activate(BROWSER); return; }
+    if (app->builtin == WIDGETS) { activate(WIDGET_CENTER); return; }
     int pid = file ? sys_spawn_file(app->program,file) : sys_spawn(app->program);
     if (pid < 0) popup = pid == SPAWN_NO_TASK ? FAILED_TASK : FAILED_MEMORY;
 }
@@ -574,6 +589,8 @@ static void click(void) {
             const char *file;
             const struct app *app = files_click(r,mx,my,&file);
             launch_app(app,file);
+        } else if (id == WIDGET_CENTER) {
+            widgets_manager_click(r,mx,my);
         } else if (id == PREFS) {
             if (gallery_open()) { gallery_click(palette(),mx,my); return; }
             if (inside(upload())) { gallery_start(); damage(palette()); return; }
@@ -593,7 +610,7 @@ static void click(void) {
             }
             for (int i = 0; i < 5; i++) if (inside(swatch(i))) accent = accents[i];
         }
-    } else shortcut_press(shortcut_at(mx,my),mx,my,0,1);
+    } else if (!widgets_pointer_down(mx,my)) shortcut_press(shortcut_at(mx,my),mx,my,0,1);
 }
 
 static void handle(struct input_event e) {
@@ -608,7 +625,7 @@ static void handle(struct input_event e) {
         button_owner[BTN_LEFT] = 0;
         return;
     }
-    int blocked = popup != CLOSED || drag != NONE || shortcut_active();
+    int blocked = popup != CLOSED || drag != NONE || shortcut_active() || widgets_interacting();
     if (e.value && e.type == INPUT_BUTTON && e.code <= BTN_MIDDLE) button_owner[e.code] = 0;
     if (e.value && e.type == INPUT_KEY && e.code < 512) key_owner[e.code] = 0;
     if (e.type == INPUT_BUTTON && e.code == BTN_RIGHT && e.value && !blocked) {
@@ -637,14 +654,17 @@ static void handle(struct input_event e) {
         if (e.code == REL_X) mx = clamp(mx+e.value,0,width-1);
         if (e.code == REL_Y) my = clamp(my+e.value,0,height-1);
         if (shortcut_active()) shortcut_move(mx,my);
-        if (drag && !resize_edges) {
+        if (widgets_interacting()) widgets_pointer_move(mx,my);
+        else if (drag && !resize_edges) {
             Rect *r = &windows[drag];
             r->x = clamp(mx-grab_x,0,width-r->w);
             r->y = clamp(my-grab_y,48,dock().y-r->h);
         }
     } else if (e.type == INPUT_BUTTON && e.code == BTN_LEFT) {
         if (e.value) click();
-        else if (shortcut_active()) {
+        else if (widgets_interacting()) {
+            widgets_pointer_up();
+        } else if (shortcut_active()) {
             int failed = layout_failed;
             if (shortcut_moving()) files_cancel_click();
             launch_app(shortcut_release(mx,my,dock(),under_pointer() != NONE),0);
@@ -794,6 +814,8 @@ int main(void) {
     if (!ui_init()) return 1;
     shortcuts_load();
     refresh_dock();
+    widgets_set_work_area(dock().y);
+    widgets_load();
     mx = width/2;
     my = height/2;
     for (enum window id = SHELL; id < CLIENT; id++) {
@@ -817,6 +839,8 @@ int main(void) {
         if (resize_edges) resize_drag();
         if (opened(SHELL)) update_tty();
         sync_clients();
+        widgets_set_work_area(dock().y);
+        widgets_tick();
         static int trash_state = -1;
         int next_trash_state = fat_trash_has_items() > 0;
         if (next_trash_state != trash_state) { trash_state = next_trash_state; damage_panel(dock()); }
