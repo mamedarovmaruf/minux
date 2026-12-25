@@ -63,3 +63,16 @@ Language
 English
 FAT16 / PNG / ≤ 1920 × 1080
 PNG / FAT16
+Widgets
+Add
+Remove
+Configure
+Available widgets
+Installed widgets
+Analog clock
+Digital clock
+Drag and resize with the pointer
+Style
+Widget limit reached
+Widgets stay on the desktop after the app closes
+Time since Minux started
