@@ -143,7 +143,7 @@ static int trash_internal_name(const char *name) {
 static int reserved(const char *name) {
     return !kstrcmp(name,"MINUX.THM") || !kstrcmp(name,"MINUX.WAL") ||
            !kstrcmp(name,"MINUX.LAY") || !kstrcmp(name,"MINUX.CUR") ||
-           !kstrcmp(name,LANGUAGE_FILE);
+           !kstrcmp(name,LANGUAGE_FILE) || !kstrcmp(name,"MINUX.WID");
 }
 
 static Rect menu_item(int i) {
