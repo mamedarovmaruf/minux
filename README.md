@@ -147,6 +147,23 @@ Click the folder on the desktop or dock to open, raise or restore the same **Ф�
 
 Run `mino note.txt` inside MOS. Ctrl+S saves and Ctrl+X or × requests exit. The terminal task follows the active editor and returns to MOS on exit. The shortcut, dock and title bar use RGBA sizes built from `assets/mos.webp`.
 
+### Desktop widgets
+
+The **Виджеты / Widgets** application is a built-in manager in the desktop
+compositor. It exposes analog and digital clock registrations, add/remove and
+style controls, and a short interaction guide. Widget instances render in a
+layer above the wallpaper and below application windows and panels. The layer
+uses the existing damage-rectangle compositor, so clock ticks and pointer
+movement only repaint the affected widget rectangles.
+
+Widget state is stored independently in the versioned `MINUX.WID` FAT16 file.
+Each record contains a type, instance ID, enabled state, style, position and
+size. Missing files start with no installed widgets. Invalid, old or oversized
+files are ignored and preserved so the desktop remains usable. Six active
+instances are supported in this initial registry. Widgets use the elapsed
+Minux uptime as their clock source because the current syscall surface does
+not expose a wall-clock RTC.
+
 - `user/desktop` owns the display through `SYS_VIDEO_PRESENT` and polls `SYS_INPUT_EVENT`. It composites the selected [Bibata Modern](assets/bibata/README.md) sprite last. The desktop accepts displays at least 800 × 600 with up to 1920 × 1080 pixels in total.
 - `SYS_TTY_OPEN` starts the existing `mos` process. The display owner forwards translated `INPUT_CHAR` events through `SYS_TTY_INPUT` only while MOS has focus. `SYS_TTY_READ` returns the changed 88 × 25 text grid and cursor. The same terminal code handles scrolling and the same MOS binary executes commands in both modes. One MOS window is supported. Use standalone MOS for full-screen programs such as `bars`.
 - Reboot uses `SYS_REBOOT`. `SYS_POWEROFF` requests ACPI shutdown on QEMU's default i440FX/PIIX4 machine. Unsupported hardware gets an error. The MOS `halt` command still stops the CPU.
