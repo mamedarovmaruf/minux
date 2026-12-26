@@ -271,12 +271,8 @@ static void draw_window(enum window id) {
         box(R(r.x+17,r.y+16,15,10),1,PANEL);
     } else if (id == SHELL) terminal_icon(r.x+24,r.y+20,24);
     else if (id == BROWSER) folder_icon(r.x+24,r.y+20,24);
-    else if (id == WIDGET_CENTER) {
-        disk(r.x+24,r.y+20,11,accent);
-        disk(r.x+24,r.y+20,7,PANEL);
-        stroke(r.x+24,r.y+20,0,-6,1,TEXT);
-        stroke(r.x+24,r.y+20,5,2,1,TEXT);
-    } else gear(r.x+24,r.y+20,TEXT,PANEL);
+    else if (id == WIDGET_CENTER) widgets_icon(r.x+24,r.y+20,24);
+    else gear(r.x+24,r.y+20,TEXT,PANEL);
     if (id >= CLIENT) ascii_text(clients[id-CLIENT].title,r.x+46,r.y+20,active ? TEXT : MUTED);
     else label(title_for(id),r.x+46,r.y+20,active ? TEXT : MUTED);
     Rect m = button(r,MINIMIZE), z = button(r,MAXIMIZE);

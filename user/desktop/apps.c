@@ -34,13 +34,8 @@ void draw_app_icon(const struct app *app, int x, int y, int size) {
     else if (app->builtin == SETTINGS) {
         if (size > 24) disk(x,y,size/2,HOVER);
         gear(x,y,TEXT,size > 24 ? HOVER : INK);
-    } else if (app->builtin == WIDGETS) {
-        disk(x,y,size/2,INK);
-        disk(x,y,size/2-3,accent);
-        disk(x,y,size/2-8,PANEL);
-        stroke(x,y,0,-size/4,2,TEXT);
-        stroke(x,y,size/4,size/6,2,TEXT);
-    } else if (app->icon == ICON_QUILL) quill_icon(x,y,size);
+    } else if (app->builtin == WIDGETS) widgets_icon(x,y,size);
+    else if (app->icon == ICON_QUILL) quill_icon(x,y,size);
     else if (app->icon == ICON_TRASH) trash_icon(x,y,size,fat_trash_has_items() > 0);
     else {
         int w = size/2, h = size*3/8;

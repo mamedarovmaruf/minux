@@ -78,6 +78,8 @@ void terminal_icon(int x, int y, int size);
 void gear(int x, int y, uint32_t color, uint32_t bg);
 void power_icon(int x, int y, uint32_t color, uint32_t bg);
 void trash_icon(int x, int y, int size, int filled);
+void widgets_icon(int x, int y, int size);
+void draw_rgba(Rect r, const uint8_t *pixels, unsigned source_w, unsigned source_h);
 Rect cell(Rect r, int x, int y);
 void console(Rect r, const struct tty_screen *s, int focus);
 

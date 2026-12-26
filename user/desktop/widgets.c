@@ -45,7 +45,7 @@ struct widget_definition {
 static void draw_analog(Rect r, int style, uint32_t now);
 static void draw_digital(Rect r, int style, uint32_t now);
 static const struct widget_definition registry[] = {
-    {WIDGET_ANALOG, ANALOG_CLOCK, 184, 184, 1000, draw_analog},
+    {WIDGET_ANALOG, ANALOG_CLOCK, 210, 234, 1000, draw_analog},
     {WIDGET_DIGITAL, DIGITAL_CLOCK, 248, 128, 1000, draw_digital},
 };
 
@@ -148,8 +148,23 @@ static Rect default_rect(int type) {
     const struct widget_definition *def = definition(type);
     int w = def ? def->default_w : 184;
     int h = def ? def->default_h : 184;
-    int offset = count * 18;
-    return (Rect){width-w-32-offset,64+offset,w,h};
+    int bottom = bottom_edge();
+    for (int y = 64; y + h <= bottom; y += 18) {
+        for (int x = width-w-32; x >= 8; x -= 18) {
+            Rect candidate = {x,y,w,h};
+            int clear = 1;
+            for (int i = 0; i < count; i++) {
+                Rect other = bounds(&list[i]);
+                if (candidate.x < other.x+other.w && candidate.x+candidate.w > other.x &&
+                    candidate.y < other.y+other.h && candidate.y+candidate.h > other.y) {
+                    clear = 0;
+                    break;
+                }
+            }
+            if (clear) return candidate;
+        }
+    }
+    return (Rect){width-w-32,64,w,h};
 }
 
 static int add_widget(int type) {
@@ -191,16 +206,30 @@ static void digit(int x, int y, int scale, int value, uint32_t color) {
     draw_segment(x+scale,y+scale*12,scale,m&64,color,1);
 }
 
-static void draw_digital(Rect r, int style, uint32_t now) {
+extern const uint8_t _binary_widget_analog112_rgba_start[];
+extern const uint8_t _binary_widget_digital196x86_rgba_start[];
+
+static Rect widget_image_rect(Rect r, int analog) {
+    int pad = 4, label_h = 22;
+    if (analog) {
+        int side = min_int(r.w-2*pad,r.h-label_h-pad);
+        if (side < 1) side = 1;
+        return (Rect){r.x+(r.w-side)/2,r.y+pad,side,side};
+    }
+    return (Rect){r.x+pad,r.y+pad,r.w-2*pad,r.h-label_h-pad};
+}
+
+static void draw_uptime_label(Rect r, uint32_t color) {
+    if (r.w >= 210) label(CLOCK_UPTIME,r.x+14,r.y+r.h-12,color);
+}
+
+static void draw_digital_overlay(Rect r, int style, uint32_t now) {
     uint32_t seconds = now % (24u*60u*60u);
     int h = seconds/3600, m = (seconds/60)%60, s = seconds%60;
-    uint32_t face = style ? INK : 0x15161a;
+    uint32_t face = style ? INK : 0x07121e;
     uint32_t ink = style ? TEXT : 0xe9f3ff;
     uint32_t glow = style ? accent : 0x83d8ff;
-    shadow(r,14);
-    box(r,16,EDGE);
-    box((Rect){r.x+2,r.y+2,r.w-4,r.h-4},14,face);
-    box((Rect){r.x+18,r.y+18,r.w-36,3},2,glow);
+    box((Rect){r.x+18,r.y+14,r.w-36,r.h-28},8,face);
     int scale = max_int(2,min_int(5,(r.w-48)/25));
     int total = scale*5*6 + scale*4;
     int x = r.x+(r.w-total)/2, y = r.y+r.h/2-scale*7;
@@ -212,7 +241,13 @@ static void draw_digital(Rect r, int style, uint32_t now) {
     disk(x+scale,y+scale*5,scale/2,glow); disk(x+scale,y+scale*9,scale/2,glow); x += scale*3;
     digit(x,y,scale,s/10,glow); x += scale*5;
     digit(x,y,scale,s%10,glow);
-    label(CLOCK_UPTIME,r.x+18,r.y+r.h-17,style ? MUTED : 0x9ba8b5);
+}
+
+static void draw_digital(Rect r, int style, uint32_t now) {
+    Rect image = widget_image_rect(r,0);
+    draw_rgba(image,_binary_widget_digital196x86_rgba_start,196,86);
+    draw_digital_overlay(image,style,now);
+    draw_uptime_label(r,style ? MUTED : 0x9ba8b5);
 }
 
 static void hand(int cx, int cy, int length, int dx, int dy, int weight, uint32_t color) {
@@ -222,23 +257,12 @@ static void hand(int cx, int cy, int length, int dx, int dy, int weight, uint32_
 static void draw_analog(Rect r, int style, uint32_t now) {
     static const int sin60[12] = {0,50,87,100,87,50,0,-50,-87,-100,-87,-50};
     static const int cos60[12] = {100,87,50,0,-50,-87,-100,-87,-50,0,50,87};
+    Rect image = widget_image_rect(r,1);
+    draw_rgba(image,_binary_widget_analog112_rgba_start,112,112);
     uint32_t seconds = now % (12u*60u*60u);
     int hour = (seconds/3600)%12, minute = (seconds/60)%60, second = seconds%60;
-    uint32_t face = style ? 0xf6f1e8 : INK;
     uint32_t ink = style ? 0x26262b : TEXT;
-    shadow(r,16);
-    box(r,16,EDGE);
-    box((Rect){r.x+3,r.y+3,r.w-6,r.h-6},14,face);
-    int radius = min_int(r.w,r.h)/2-20, cx = r.x+r.w/2, cy = r.y+r.h/2;
-    disk(cx,cy,radius+4,style ? 0xd4c9b8 : EDGE);
-    disk(cx,cy,radius,face);
-    for (int i = 0; i < 12; i++) {
-        int outer = radius-5, inner = i%3 ? radius-12 : radius-18;
-        stroke(cx+cos60[i]*inner/100,cy+sin60[i]*inner/100,
-               cos60[i]*(outer-inner)/100,sin60[i]*(outer-inner)/100, i%3 ? 1 : 2, ink);
-    }
-    int di = (second*6 + 90)%360;
-    /* A 12-point interpolation keeps the hand smooth enough without floating point. */
+    int radius = min_int(image.w,image.h)/2-12, cx = image.x+image.w/2, cy = image.y+image.h/2;
     int a = (second/5)%12, b = (a+1)%12, f = second%5;
     int sx = (sin60[a]*(5-f)+sin60[b]*f)/5, sy = (cos60[a]*(5-f)+cos60[b]*f)/5;
     int mi = (minute*12 + second/5)%60, ma = (mi/5)%12, mb = (ma+1)%12, mf = mi%5;
@@ -249,8 +273,7 @@ static void draw_analog(Rect r, int style, uint32_t now) {
     hand(cx,cy,radius*72/100,mx,my,2,ink);
     hand(cx,cy,radius*82/100,sx,sy,1,accent);
     disk(cx,cy,5,accent); disk(cx,cy,2,ink);
-    (void)di;
-    label(CLOCK_UPTIME,r.x+14,r.y+r.h-14,style ? 0x746e66 : MUTED);
+    draw_uptime_label(r,style ? 0x746e66 : MUTED);
 }
 
 static void draw_instance(const struct widget *w, Rect r, uint32_t now) {
@@ -334,49 +357,55 @@ void widgets_pointer_up(void) {
 int widgets_interacting(void) { return moving >= 0; }
 
 static Rect available_card(Rect frame, int i) {
-    return (Rect){frame.x+20+i*210,frame.y+92,194,108};
+    int w = (frame.w-60)/2;
+    return (Rect){frame.x+20+i*(w+20),frame.y+76,w,138};
 }
 static Rect active_row(Rect frame, int i) {
-    return (Rect){frame.x+20,frame.y+236+i*43,frame.w-40,36};
+    int w = (frame.w-60)/2;
+    return (Rect){frame.x+20+(i%2)*(w+20),frame.y+258+(i/2)*40,w,34};
 }
 static Rect manager_button(Rect frame, int i) {
-    return (Rect){frame.x+frame.w-20-132*i-124,frame.y+frame.h-58,116,38};
+    return (Rect){frame.x+frame.w-20-132*i-124,frame.y+frame.h-48,116,34};
 }
 
 static void draw_manager_card(Rect r, int type) {
     box(r,12,EDGE);
     box((Rect){r.x+1,r.y+1,r.w-2,r.h-2},11,PANEL);
     const struct widget_definition *def = definition(type);
-    struct widget sample = {type,0,1,0,r.x+8,r.y+8,78,78};
-    draw_instance(&sample,bounds(&sample),sys_uptime_ms()/1000);
-    label(def ? def->title : DIGITAL_CLOCK,r.x+94,r.y+33,TEXT);
-    tint((Rect){r.x+94,r.y+54,82,30},7,accent,65);
-    centered(ADD_WIDGET,(Rect){r.x+94,r.y+54,82,30},TEXT);
+    if (type == WIDGET_ANALOG) {
+        extern const uint8_t _binary_widget_analog112_rgba_start[];
+        draw_rgba((Rect){r.x+12,r.y+13,112,112},_binary_widget_analog112_rgba_start,112,112);
+    } else {
+        extern const uint8_t _binary_widget_digital196x86_rgba_start[];
+        draw_rgba((Rect){r.x+12,r.y+45,112,49},_binary_widget_digital196x86_rgba_start,196,86);
+    }
+    label(def ? def->title : DIGITAL_CLOCK,r.x+142,r.y+32,TEXT);
+    tint((Rect){r.x+142,r.y+72,112,32},7,accent,65);
+    centered(ADD_WIDGET,(Rect){r.x+142,r.y+72,112,32},TEXT);
 }
 
 void widgets_manager_draw(Rect frame) {
     if (!intersects(frame)) return;
     Rect content = {frame.x+8,frame.y+44,frame.w-16,frame.h-48};
-    label(WIDGET_AVAILABLE,content.x+12,content.y+24,TEXT);
+    label(WIDGET_AVAILABLE,content.x+12,content.y+22,TEXT);
     draw_manager_card(available_card(frame,0),WIDGET_ANALOG);
     draw_manager_card(available_card(frame,1),WIDGET_DIGITAL);
-    label(WIDGET_ACTIVE,content.x+12,content.y+203,TEXT);
+    label(WIDGET_ACTIVE,content.x+12,content.y+235,TEXT);
     for (int i = 0; i < count; i++) {
         Rect row = active_row(frame,i);
         if (i == selected) tint(row,8,accent,55);
         const struct widget_definition *def = definition(list[i].type);
-        label(def ? def->title : DIGITAL_CLOCK,row.x+12,row.y+18,TEXT);
-        ascii_text(list[i].style ? "STYLE 2" : "STYLE 1",row.x+180,row.y+18,MUTED);
-        ascii_text("ID",row.x+row.w-92,row.y+18,MUTED);
-        ascii_text("#",row.x+row.w-74,row.y+18,TEXT);
+        label(def ? def->title : DIGITAL_CLOCK,row.x+12,row.y+17,TEXT);
+        ascii_text(list[i].style ? "Style 2" : "Style 1",row.x+142,row.y+17,MUTED);
+        ascii_text("ID",row.x+row.w-54,row.y+17,MUTED);
         char id[4] = {'0'+(list[i].id/10)%10,'0'+list[i].id%10,0};
-        ascii_text(id,row.x+row.w-58,row.y+18,TEXT);
+        ascii_text(id,row.x+row.w-26,row.y+17,TEXT);
     }
-    if (!count) label(EMPTY,content.x+12,content.y+235,MUTED);
-    if (manager_message) label(NO_WIDGET_SLOTS,content.x+12,content.y+260,DANGER);
-    else if (widget_save_failed) label(UNSAVED,content.x+12,content.y+260,DANGER);
-    label(WIDGETS_HELP,content.x+12,content.y+297,MUTED);
-    label(DRAG_RESIZE,content.x+12,content.y+320,MUTED);
+    if (!count) label(EMPTY,content.x+12,content.y+272,MUTED);
+    if (manager_message) label(NO_WIDGET_SLOTS,content.x+12,content.y+344,DANGER);
+    else if (widget_save_failed) label(UNSAVED,content.x+12,content.y+344,DANGER);
+    label(WIDGETS_HELP,content.x+12,content.y+370,MUTED);
+    label(DRAG_RESIZE,content.x+12,content.y+393,MUTED);
     tint(manager_button(frame,0),8,selected >= 0 ? DANGER : EDGE,65);
     centered(REMOVE_WIDGET,manager_button(frame,0),selected >= 0 ? TEXT : MUTED);
     tint(manager_button(frame,1),8,selected >= 0 ? accent : EDGE,65);
@@ -385,7 +414,7 @@ void widgets_manager_draw(Rect frame) {
 
 int widgets_manager_click(Rect frame, int x, int y) {
     for (int i = 0; i < 2; i++) if (hit(available_card(frame,i),x,y)) {
-        if (y >= frame.y+146) add_widget(i ? WIDGET_DIGITAL : WIDGET_ANALOG);
+        if (y >= available_card(frame,i).y+70) add_widget(i ? WIDGET_DIGITAL : WIDGET_ANALOG);
         damage(frame);
         return 1;
     }

@@ -296,11 +296,16 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                   "assets/Waves.webp", "assets/Islands.webp", "assets/Saturn.webp", "assets/Minux.webp"];
     let labels = "assets/desktop-labels.txt";
     let english = "assets/desktop-labels-en.txt";
-    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), "assets/trash.webp".into(), "assets/trash1.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
+    let mut deps = vec!["assets/mos.webp".into(), "assets/quill.webp".into(), "assets/trash.webp".into(), "assets/trash1.webp".into(),
+                        "assets/clock_widget_mark.webp".into(), "assets/analog_clock_preview.webp".into(),
+                        "assets/digital_clock_preview.webp".into(), labels.into(), english.into(), "src/main.rs".into()];
     deps.extend(images.map(PathBuf::from));
     for (app, size) in [("mos",24),("mos",42),("mos",66),("quill",24),("quill",42),("quill",66),
                         ("trash",30),("trash",52),("trash",66),("trash1",30),("trash1",52),("trash1",66)] {
         deps.push(out.join(format!("{app}{size}.rgba")));
+    }
+    for name in ["widgets_mark42", "widget_analog112", "widget_digital196x86"] {
+        deps.push(out.join(format!("{name}.rgba")));
     }
     if is_stale(&object, &deps) {
         let tool = find_first(&["magick".into(), "convert".into()])
@@ -349,6 +354,18 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                 .arg(format!("{size}x{size}")).args(["-depth", "8"])
                 .arg(format!("rgba:{}/{app}{size}.rgba", out.display()));
             run_step(log, icon)?;
+        }
+
+        for (source, name, size) in [("clock_widget_mark.webp", "widgets_mark42", "42x42"),
+                                     ("analog_clock_preview.webp", "widget_analog112", "112x112"),
+                                     ("digital_clock_preview.webp", "widget_digital196x86", "196x86")] {
+            let mut image = Command::new(&tool);
+            image.arg(format!("assets/{source}")).args(["-trim", "+repage", "-filter", "Lanczos", "-resize"])
+                .arg(format!("{size}^"))
+                .args(["-background", "none", "-gravity", "center", "-extent"])
+                .arg(size).args(["-depth", "8"])
+                .arg(format!("rgba:{}/{name}.rgba", out.display()));
+            run_step(log, image)?;
         }
 
         // Two banks of 320x26 masks in enum label order. Keep the desktop below 24 MiB.
@@ -417,7 +434,8 @@ fn desktop_assets(log: &Log, tc: &Toolchain, out: &Path) -> Result<PathBuf, Stri
                                   "mos24.rgba", "mos42.rgba", "mos66.rgba",
                                   "quill24.rgba", "quill42.rgba", "quill66.rgba",
                                   "trash30.rgba", "trash52.rgba", "trash66.rgba",
-                                  "trash130.rgba", "trash152.rgba", "trash166.rgba"]);
+                                  "trash130.rgba", "trash152.rgba", "trash166.rgba",
+                                  "widgets_mark42.rgba", "widget_analog112.rgba", "widget_digital196x86.rgba"]);
         run_step(log, ld)?;
     }
     Ok(object)

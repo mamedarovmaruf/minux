@@ -83,6 +83,18 @@ static uint32_t rgb(const uint8_t *p) {
     return (p[0] << 16) | (p[1] << 8) | p[2];
 }
 
+void draw_rgba(Rect r, const uint8_t *pixels, unsigned source_w, unsigned source_h) {
+    if (!pixels || r.w <= 0 || r.h <= 0 || !source_w || !source_h || !intersects(r)) return;
+    for (int y = 0; y < r.h; y++) {
+        unsigned sy = (unsigned)y * source_h / (unsigned)r.h;
+        for (int x = 0; x < r.w; x++) {
+            unsigned sx = (unsigned)x * source_w / (unsigned)r.w;
+            const uint8_t *p = pixels + (sy * source_w + sx) * 4;
+            if (p[3]) pixel(r.x+x,r.y+y,rgb(p),p[3]);
+        }
+    }
+}
+
 static uint32_t le32(const uint8_t *p) {
     return p[0] | p[1]<<8 | p[2]<<16 | (uint32_t)p[3]<<24;
 }
@@ -607,6 +619,11 @@ void trash_icon(int x, int y, int size, int filled) {
     else p = drawn == 30 ? _binary_trash30_rgba_start :
              drawn == 52 ? _binary_trash52_rgba_start : _binary_trash66_rgba_start;
     app_icon(x,y,drawn,p);
+}
+
+void widgets_icon(int x, int y, int size) {
+    extern const uint8_t _binary_widgets_mark42_rgba_start[];
+    draw_rgba((Rect){x-size/2,y-size/2,size,size},_binary_widgets_mark42_rgba_start,42,42);
 }
 
 void power_icon(int x, int y, uint32_t c, uint32_t bg) {
