@@ -255,7 +255,7 @@ fn user_program_names() -> Result<Vec<String>, String> {
 }
 
 // Horizontal gradients: length minus one, first RGB, last RGB.
-// Intersect the slopes that keep each intermediate channel within three
+// Intersect the slopes that keep each intermediate channel within four
 // levels of its source. Sharp edges terminate a span automatically.
 fn pack_wall(rgb: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -273,8 +273,8 @@ fn pack_wall(rgb: &[u8]) -> Vec<u8> {
                     let slope = |d: i32| (d << 16) / step as i32;
                     let v = slope(delta);
                     valid &= low[c] <= v && v <= high[c];
-                    low[c] = low[c].max(slope(delta - 3));
-                    high[c] = high[c].min(slope(delta + 3));
+                    low[c] = low[c].max(slope(delta - 4));
+                    high[c] = high[c].min(slope(delta + 4));
                     stop |= low[c] > high[c];
                 }
                 if valid { last = step; }
